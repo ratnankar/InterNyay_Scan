@@ -38,6 +38,7 @@ export default function Review() {
   const [done, setDone] = useState(false)
   const [pdfBusy, setPdfBusy] = useState(false)
   const running = useRef(false)
+  const [tick, setTick] = useState(0)
 
   const clients = useClients(pickSearch, sheet === 'client')
   const cases = useCases(pickSearch, draft.target.clientId, sheet === 'case')
@@ -65,12 +66,13 @@ export default function Review() {
     } finally {
       running.current = false
       setStage(null)
+      setTick((t) => t + 1)
     }
   }, [draft.pages, draft.sessionId, draft.ocrEnabled, quality, language])
 
   useEffect(() => {
     if (!prepared && !running.current && !prepError && !done && !locked) void prepare()
-  }, [key, prepared, prepare, prepError, done, locked])
+  }, [key, prepared, prepare, prepError, done, locked, tick])
 
   useEffect(() => {
     if (draft.pages.length === 0 && !done) router.back()

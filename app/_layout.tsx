@@ -60,6 +60,7 @@ export default function RootLayout() {
           <Stack.Screen name="crop" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
           <Stack.Screen name="annotate" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
           <Stack.Screen name="resize" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
+          <Stack.Screen name="magnify" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
           <Stack.Screen name="review" options={{ gestureEnabled: false }} />
           <Stack.Screen name="text" />
           <Stack.Screen name="pdf" />

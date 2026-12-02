@@ -19,21 +19,32 @@ export function usePreview(page: EditPage | undefined, maxEdge: number, delay = 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(false)
   const run = useRef(0)
+  const owner = useRef<string | null>(page?.id ?? null)
 
   useEffect(() => {
+    const token = ++run.current
     if (!page) {
+      owner.current = null
       setUri(null)
+      setShownRev(null)
+      setBusy(false)
       return
     }
     const key = keyOf(page, maxEdge, variant)
     const cached = memo.get(key)
     if (cached) {
+      owner.current = page.id
       setUri(cached)
       setShownRev(page.rev)
       setBusy(false)
+      setError(false)
       return
     }
-    const token = ++run.current
+    if (owner.current !== page.id) {
+      owner.current = page.id
+      setUri(null)
+      setShownRev(null)
+    }
     setBusy(true)
     setError(false)
     const timer = setTimeout(async () => {

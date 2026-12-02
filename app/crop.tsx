@@ -2,6 +2,7 @@ import { Canvas, Path, Skia } from '@shopify/react-native-skia'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useMemo, useRef, useState } from 'react'
 import { Alert, Image, LayoutChangeEvent, PanResponder, StyleSheet, View } from 'react-native'
+import { Magnifier } from '@/components/Magnifier'
 import { Button, Header, Screen } from '@/components/ui'
 import { clampQuad, polygonArea, rectQuad, solveHomography, type Quad } from '@/imaging/geometry'
 import { detectQuad } from '@/imaging/render'
@@ -9,6 +10,8 @@ import { useDraft } from '@/store/draft'
 import { colors, space } from '@/theme'
 
 const HANDLE = 34
+const LOUPE = 128
+const LOUPE_ZOOM = 3
 
 export default function Crop() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -17,6 +20,7 @@ export default function Crop() {
   const [box, setBox] = useState({ w: 0, h: 0 })
   const [quad, setQuad] = useState<Quad>(() => (page ? (page.quad ?? rectQuad(page.width, page.height)) : rectQuad(1, 1)))
   const [busy, setBusy] = useState(false)
+  const [active, setActive] = useState<number | null>(null)
 
   const quadRef = useRef(quad)
   quadRef.current = quad
@@ -36,6 +40,7 @@ export default function Crop() {
           onStartShouldSetPanResponder: () => true,
           onPanResponderGrant: () => {
             start = { ...quadRef.current[i] }
+            setActive(i)
           },
           onPanResponderMove: (_, g) => {
             if (!page) return
@@ -44,6 +49,8 @@ export default function Crop() {
             next[i] = { x: start.x + g.dx / s, y: start.y + g.dy / s }
             setQuad(clampQuad(next, page.width, page.height))
           },
+          onPanResponderRelease: () => setActive(null),
+          onPanResponderTerminate: () => setActive(null),
         })
       }),
     [page],
@@ -111,6 +118,16 @@ export default function Crop() {
             <View style={styles.handle} />
           </View>
         ))}
+        {active !== null && box.w > 0 ? (
+          <Magnifier
+            uri={page.sourceUri}
+            shown={{ x: geometry.ox, y: geometry.oy, w: page.width * geometry.scale, h: page.height * geometry.scale }}
+            focus={pts[active]}
+            diameter={LOUPE}
+            magnification={LOUPE_ZOOM}
+            box={box}
+          />
+        ) : null}
       </View>
       <View style={styles.actions}>
         <Button label="Auto" icon="maximize" variant="secondary" loading={busy} onPress={() => void auto()} style={styles.flex} />

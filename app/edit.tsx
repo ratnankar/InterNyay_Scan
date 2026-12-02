@@ -107,10 +107,7 @@ export default function Edit() {
       {
         text: 'Discard',
         style: 'destructive',
-        onPress: () => {
-          reset()
-          router.back()
-        },
+        onPress: reset,
       },
     ])
 
@@ -121,12 +118,8 @@ export default function Edit() {
         text: 'Delete',
         style: 'destructive',
         onPress: () => {
-          if (pages.length === 1) {
-            reset()
-            router.back()
-          } else {
-            removePage(page.id)
-          }
+          if (pages.length === 1) reset()
+          else removePage(page.id)
         },
       },
     ])
@@ -279,6 +272,7 @@ export default function Edit() {
         <Tool icon={{ set: 'feather', name: 'pen-tool' }} label="Markup" onPress={() => annotate('markup')} />
         <Tool icon={{ set: 'community', name: 'eraser' }} label="Cleanup" onPress={() => annotate('cleanup')} />
         <Tool icon={{ set: 'feather', name: 'maximize-2' }} label="Resize" onPress={() => router.push({ pathname: '/resize', params: { id: page.id } })} />
+        <Tool icon={{ set: 'feather', name: 'zoom-in' }} label="Magnify" onPress={() => router.push({ pathname: '/magnify', params: { id: page.id } })} />
         <Tool icon={{ set: 'feather', name: 'trash-2' }} label="Delete" danger onPress={remove} />
       </ScrollView>
 

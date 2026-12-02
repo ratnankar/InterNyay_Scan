@@ -54,3 +54,17 @@ export function fitCanvas(contentW: number, contentH: number, ratio: number | nu
   if (contentW / contentH > ratio) return { width: contentW, height: contentW / ratio }
   return { width: contentH * ratio, height: contentH }
 }
+
+export function limitSheet(
+  width: number,
+  height: number,
+  limitW: number,
+  limitH: number,
+  minSide: number,
+): { w: number; h: number; ratio: number } {
+  let w = Math.min(limitW, Math.max(minSide, width))
+  let h = Math.min(limitH, Math.max(minSide, height))
+  if (w / h > MAX_RATIO) w = h * MAX_RATIO
+  if (w / h < MIN_RATIO) h = w / MIN_RATIO
+  return { w, h, ratio: Math.min(MAX_RATIO, Math.max(MIN_RATIO, w / h)) }
+}

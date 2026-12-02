@@ -49,7 +49,7 @@ export default function Documents() {
         initialNumToRender={PAGE_SIZE}
         maxToRenderPerBatch={PAGE_SIZE}
         windowSize={11}
-        ListFooterComponent={paged.hasMore ? <ActivityIndicator color={colors.bar} style={styles.more} /> : null}
+        ListFooterComponent={paged.hasMore ? <ActivityIndicator color={colors.bar} style={styles.more} /> : undefined}
         ListHeaderComponent={
           <View style={styles.header}>
             <Text style={type.title} accessibilityRole="header">
