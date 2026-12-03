@@ -35,6 +35,7 @@
       "expo-secure-store",
       "expo-font",
       "@react-native-google-signin/google-signin",
+      "./plugins/withLowMemoryGradle",
       [
         "expo-build-properties",
         {
@@ -43,6 +44,7 @@
           },
           "android": {
             "minSdkVersion": 26,
+            "buildArchs": ["arm64-v8a"],
             "usesCleartextTraffic": false
           }
         }
