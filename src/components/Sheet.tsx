@@ -2,12 +2,14 @@ import { Feather } from '@expo/vector-icons'
 import type { ComponentProps, ReactNode } from 'react'
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { colors, fonts, hit, radius, space, type } from '@/theme'
+import { type Theme, fonts, hit, radius, space, useStyles, useTheme } from '@/theme'
 import { tap } from '@/utils/haptics'
 
 type IconName = ComponentProps<typeof Feather>['name']
 
 export function Sheet({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: ReactNode }) {
+  const { colors } = useTheme()
+  const styles = useStyles(makeStyles)
   const insets = useSafeAreaInsets()
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
@@ -45,6 +47,8 @@ export function ActionSheet({
   onSelect: (id: string) => void
   onClose: () => void
 }) {
+  const { colors } = useTheme()
+  const styles = useStyles(makeStyles)
   return (
     <Sheet visible={visible} title={title} onClose={onClose}>
       {actions
@@ -95,6 +99,8 @@ export function PickerSheet<T>({
   empty: string
   loading?: boolean
 }) {
+  const { colors, type } = useTheme()
+  const styles = useStyles(makeStyles)
   return (
     <Sheet visible={visible} title={title} onClose={onClose}>
       {header}
@@ -129,7 +135,7 @@ export function PickerSheet<T>({
                   </Text>
                 ) : null}
               </View>
-              {selected ? <Feather name="check" size={20} color={colors.bar} /> : null}
+              {selected ? <Feather name="check" size={20} color={colors.accent} /> : null}
             </Pressable>
           )
         }}
@@ -138,7 +144,7 @@ export function PickerSheet<T>({
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   wrap: { flex: 1, justifyContent: 'flex-end' },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim },
   sheet: {

@@ -11,7 +11,7 @@ import { joinPageText, prepareDraft, type PrepareProgress } from '@/pipeline/pre
 import { startScan } from '@/pipeline/useScanFlow'
 import { preparedKey, useDraft } from '@/store/draft'
 import { useSettings } from '@/store/settings'
-import { colors, fonts, space, type } from '@/theme'
+import { type Theme, fonts, space, useStyles, useTheme } from '@/theme'
 import { enqueue } from '@/upload/pending'
 import { useUploadProgress } from '@/upload/progress'
 import { runUpload } from '@/upload/run'
@@ -23,6 +23,8 @@ import type { OcrPayload } from '@/ocr/types'
 type SheetName = 'category' | 'client' | 'case' | null
 
 export default function Review() {
+  const { colors, type } = useTheme()
+  const styles = useStyles(makeStyles)
   const draft = useDraft()
   const { quality, language, setQuality } = useSettings()
   const [stage, setStage] = useState<PrepareProgress | null>(null)
@@ -176,7 +178,7 @@ export default function Review() {
       <Screen edges={['top', 'bottom']}>
         <View style={styles.doneWrap}>
           <View style={styles.doneIcon}>
-            <Feather name="check" size={34} color={colors.white} />
+            <Feather name="check" size={34} color={colors.onOk} />
           </View>
           <Text style={[type.title, styles.center]} accessibilityRole="header">Uploaded to InterNyay</Text>
           <Text style={[type.body, styles.center]}>
@@ -349,7 +351,7 @@ export default function Review() {
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   flex: { flex: 1 },
   content: { padding: space.lg, paddingBottom: space.xl },
   group: { gap: space.sm, marginBottom: space.lg, paddingVertical: space.sm },

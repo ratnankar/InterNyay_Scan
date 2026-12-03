@@ -7,13 +7,15 @@ import { ActivityIndicator, Alert, FlatList, Image, Pressable, ScrollView, Style
 import PdfThumbnail from 'react-native-pdf-thumbnail'
 import { EmptyState, Header, Screen } from '@/components/ui'
 import { sharePdf } from '@/pdf/localPdf'
-import { colors, fonts, hit, radius, space, type } from '@/theme'
+import { type Theme, fonts, hit, radius, space, useStyles, useTheme } from '@/theme'
 
 type PageImage = { uri: string; width: number; height: number }
 
 const ZOOMS = [1, 1.5, 2, 3]
 
 export default function PdfViewer() {
+  const { colors, type } = useTheme()
+  const styles = useStyles(makeStyles)
   const { uri, name } = useLocalSearchParams<{ uri: string; name?: string }>()
   const { width } = useWindowDimensions()
   const [pages, setPages] = useState<PageImage[] | null>(null)
@@ -122,7 +124,7 @@ export default function PdfViewer() {
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md },
   loading: { color: colors.inkSoft },

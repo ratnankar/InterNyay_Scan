@@ -1,11 +1,13 @@
 import { Feather } from '@expo/vector-icons'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { Doc } from '@/api/types'
-import { colors, radius, space, type } from '@/theme'
+import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
 import { formatDate } from '@/utils/format'
 import { Pill } from './ui'
 
 export function DocRow({ doc, onPress, context }: { doc: Doc; onPress: () => void; context?: string }) {
+  const { colors, type } = useTheme()
+  const styles = useStyles(makeStyles)
   const scan = doc.source === 'MOBILE_SCAN'
   const searchable = doc.ocrStatus === 'DONE'
   const parts = [doc.type, formatDate(doc.uploadedAt ?? doc.date), doc.pageCount ? `${doc.pageCount} pg` : null].filter(Boolean)
@@ -42,7 +44,7 @@ export function DocRow({ doc, onPress, context }: { doc: Doc; onPress: () => voi
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -58,7 +60,7 @@ const styles = StyleSheet.create({
   icon: { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.paper, alignItems: 'center', justifyContent: 'center' },
   iconScan: { backgroundColor: colors.barTint },
   body: { flex: 1, gap: 2 },
-  name: { fontFamily: type.body.fontFamily, fontSize: 15, lineHeight: 21, color: colors.ink },
+  name: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 21, color: colors.ink },
   pill: { marginTop: space.xs },
   more: { alignSelf: 'center' },
   pressed: { opacity: 0.75 },

@@ -35,7 +35,7 @@ EAS builds: `eas build --profile development --platform all`.
 The edit screen has a scrolling tool row and a bottom bar.
 
 - Retake, Crop, Rotate, Filters, Adjust and Delete work on the current page.
-- Magnify: touch the page and the spot under your finger appears in a magnified circle. Drag to move it. Two-finger pinch zooms and pans the page; Fill page enlarges the circled area to page size. The Zoom and Circle size sliders adjust the lens.
+- A magnified circle follows your finger whenever you drag a crop corner or paint on the page (markup, magic eraser, cleanup), so you can see the exact spot under it.
 - Edit text adds, moves, recolours and resizes text boxes. Find text reads the page, lets you tap a printed line, erases it and puts the same words in an editable box.
 - Magic eraser fills painted areas with the surrounding paper colour. Cleanup wipes painted areas to white.
 - Markup draws with a pen or highlighter. Every brush screen has undo and Done; Cancel discards.
@@ -43,6 +43,10 @@ The edit screen has a scrolling tool row and a bottom bar.
 - Keep scanning adds pages. Share builds a PDF and opens the share sheet. Save PDF goes to the Save to InterNyay screen; the arrow offers save to phone, share and preview.
 
 Strokes and text are stored per page in normalized coordinates (`src/imaging/marks.ts`) and drawn after crop, rotation and brightness/contrast, so they survive rotation but are cleared when a page is re-cropped. The web build shows a notice instead of the editors.
+
+## Appearance
+
+Profile > Appearance offers System, Light and Dark. System follows the phone's dark mode setting and the choice is remembered. Colours live in `src/palette.ts` (one palette per theme, checked for contrast in `tests/palette.test.ts`). Screens read them with `useTheme()` and build styles with `useStyles(makeStyles)` from `src/theme.ts`; scanned pages always stay white.
 
 ## Upload flow
 

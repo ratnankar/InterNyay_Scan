@@ -6,11 +6,13 @@ import { documentsApi } from '@/api/endpoints'
 import { downloadDocument } from '@/api/files'
 import type { Doc } from '@/api/types'
 import { previewPdf, sharePdf } from '@/pdf/localPdf'
-import { colors, space, type } from '@/theme'
+import { type Theme, space, useStyles, useTheme } from '@/theme'
 import { ActionSheet, Sheet, type ActionItem } from './Sheet'
 import { Button, Field } from './ui'
 
 export function DocActions({ doc, onClose }: { doc: Doc | null; onClose: () => void }) {
+  const { type } = useTheme()
+  const styles = useStyles(makeStyles)
   const client = useQueryClient()
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState('')
@@ -104,7 +106,7 @@ export function DocActions({ doc, onClose }: { doc: Doc | null; onClose: () => v
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   row: { flexDirection: 'row', gap: space.md },
   flex: { flex: 1 },
   busy: {

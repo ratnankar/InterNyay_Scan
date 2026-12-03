@@ -4,7 +4,8 @@ import { Canvas, Circle, Path, Skia } from '@shopify/react-native-skia'
 import { router, useLocalSearchParams } from 'expo-router'
 import { File } from 'expo-file-system'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Image, type LayoutChangeEvent, PanResponder, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, BackHandler, Image, type LayoutChangeEvent, PanResponder, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import { Magnifier } from '@/components/Magnifier'
 import { Sheet } from '@/components/Sheet'
 import { Button, Header, Screen } from '@/components/ui'
 import {
@@ -29,7 +30,7 @@ import { draftDir } from '@/pipeline/importPages'
 import type { EditPage } from '@/pipeline/types'
 import { useDraft } from '@/store/draft'
 import { useSettings } from '@/store/settings'
-import { colors, fonts, hit, radius, space, type } from '@/theme'
+import { type Theme, fonts, hit, radius, space, useStyles, useTheme } from '@/theme'
 import { tap } from '@/utils/haptics'
 import { newId } from '@/utils/format'
 
@@ -37,6 +38,8 @@ type Mode = 'markup' | 'magic' | 'cleanup' | 'text'
 type Snapshot = { strokes: Stroke[]; texts: TextBox[] }
 type Rect = { x: number; y: number; w: number; h: number }
 
+const LOUPE = 132
+const LOUPE_ZOOM = 2.5
 const MODES: Mode[] = ['markup', 'magic', 'cleanup', 'text']
 const TITLES: Record<Mode, string> = { markup: 'Markup', magic: 'Magic eraser', cleanup: 'Cleanup', text: 'Edit text' }
 const HINTS: Record<Mode, string> = {
@@ -47,6 +50,7 @@ const HINTS: Record<Mode, string> = {
 }
 
 function Swatches({ palette, value, onChange }: { palette: string[]; value: string; onChange: (c: string) => void }) {
+  const styles = useStyles(makeStyles)
   return (
     <View style={styles.swatches}>
       {palette.map((c) => (
@@ -79,6 +83,8 @@ function SliderRow({
   max: number
   onDone: (v: number) => void
 }) {
+  const { colors } = useTheme()
+  const styles = useStyles(makeStyles)
   return (
     <View style={styles.sliderRow}>
       <Text style={styles.sliderName}>{label}</Text>
@@ -99,6 +105,7 @@ function SliderRow({
 }
 
 function TextFrame({ rect, selected, onSelect, onMove, onScale }: { rect: Rect; selected: boolean; onSelect: () => void; onMove: (dx: number, dy: number) => void; onScale: (factor: number) => void }) {
+  const styles = useStyles(makeStyles)
   const [drag, setDrag] = useState({ x: 0, y: 0 })
   const moved = useRef(false)
   const [grow, setGrow] = useState(0)
@@ -170,6 +177,8 @@ function liveStyle(kind: StrokeKind, color: string): { color: string; opacity: n
 }
 
 export default function Annotate() {
+  const { colors, type, dark } = useTheme()
+  const styles = useStyles(makeStyles)
   const { id, mode: modeParam } = useLocalSearchParams<{ id: string; mode?: string }>()
   const mode: Mode = MODES.includes(modeParam as Mode) ? (modeParam as Mode) : 'markup'
   const page = useDraft((s) => s.pages.find((p) => p.id === id))
@@ -182,6 +191,7 @@ export default function Annotate() {
   const [edit, setEdit] = useState(0)
   const [pending, setPending] = useState<{ n: number; stroke: Stroke }[]>([])
   const [live, setLive] = useState<number[]>([])
+  const [touch, setTouch] = useState<{ x: number; y: number } | null>(null)
   const [box, setBox] = useState({ w: 0, h: 0 })
 
   const [tool, setTool] = useState<'pen' | 'highlight'>('pen')
@@ -235,9 +245,19 @@ export default function Annotate() {
   const commitRef = useRef(commit)
   commitRef.current = commit
 
+  const cancelRef = useRef<() => void>(() => undefined)
+
   useEffect(() => {
     if (!page) router.back()
   }, [page])
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      cancelRef.current()
+      return true
+    })
+    return () => sub.remove()
+  }, [])
 
   const responder = useMemo(() => {
     let origin = { x: 0, y: 0 }
@@ -256,8 +276,10 @@ export default function Annotate() {
         points = p ? [p.x, p.y] : []
         const r = state.current.rect
         setLive(p ? [r.x + p.x * r.w, r.y + p.y * r.h] : [])
+        setTouch(origin)
       },
       onPanResponderMove: (_, g) => {
+        setTouch({ x: origin.x + g.dx, y: origin.y + g.dy })
         const p = toNorm(g.dx, g.dy)
         if (!p || points.length === 0) return
         points.push(p.x, p.y)
@@ -266,6 +288,7 @@ export default function Annotate() {
       },
       onPanResponderRelease: () => {
         setLive([])
+        setTouch(null)
         if (points.length < 2) return
         const b = state.current.brush
         const stroke: Stroke = { kind: b.kind, color: b.color, width: b.width, points: simplifyPoints(points, 0.0015) }
@@ -275,6 +298,7 @@ export default function Annotate() {
       onPanResponderTerminate: () => {
         points = []
         setLive([])
+        setTouch(null)
       },
     })
   }, [])
@@ -312,6 +336,8 @@ export default function Annotate() {
       { text: 'Discard', style: 'destructive', onPress: () => router.back() },
     ])
   }
+
+  cancelRef.current = cancel
 
   const clearAll = () => {
     if (strokes.length === 0 && texts.length === 0) return
@@ -418,6 +444,10 @@ export default function Annotate() {
             )
           })}
         </Canvas>
+
+        {touch && preview.uri && mode !== 'text' && box.w > 0 ? (
+          <Magnifier uri={preview.uri} shown={rect} focus={touch} diameter={LOUPE} magnification={LOUPE_ZOOM} box={box} />
+        ) : null}
 
         {mode === 'text' && !lines
           ? texts.map((t) => (
@@ -544,6 +574,7 @@ export default function Annotate() {
           autoFocus
           placeholder="Type here"
           placeholderTextColor={colors.inkFaint}
+          keyboardAppearance={dark ? 'dark' : 'light'}
           style={styles.input}
           accessibilityLabel="Text"
         />
@@ -556,16 +587,16 @@ export default function Annotate() {
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   flex: { flex: 1 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   iconBtn: { width: hit - 6, height: hit, alignItems: 'center', justifyContent: 'center' },
   done: { minHeight: 40, paddingHorizontal: space.md },
   small: { minHeight: 40, paddingHorizontal: space.md },
-  stage: { flex: 1, marginHorizontal: space.lg, borderRadius: radius.md, backgroundColor: '#E7EBEF', overflow: 'hidden' },
+  stage: { flex: 1, marginHorizontal: space.lg, borderRadius: radius.md, backgroundColor: colors.stage, overflow: 'hidden' },
   preview: { ...StyleSheet.absoluteFill },
   overlay: { ...StyleSheet.absoluteFill },
-  busy: { position: 'absolute', top: space.md, right: space.md, padding: space.sm, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,0.8)' },
+  busy: { position: 'absolute', top: space.md, right: space.md, padding: space.sm, borderRadius: radius.pill, backgroundColor: colors.veilStrong },
   panel: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm, gap: space.sm },
   toolRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   toolBtn: { flex: 1, minHeight: 44, borderRadius: radius.md, backgroundColor: colors.barTint, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },

@@ -7,13 +7,15 @@ import { Button, Header, Screen } from '@/components/ui'
 import { clampQuad, polygonArea, rectQuad, solveHomography, type Quad } from '@/imaging/geometry'
 import { detectQuad } from '@/imaging/render'
 import { useDraft } from '@/store/draft'
-import { colors, space } from '@/theme'
+import { type Theme, space, useStyles, useTheme } from '@/theme'
 
 const HANDLE = 34
 const LOUPE = 128
 const LOUPE_ZOOM = 3
 
 export default function Crop() {
+  const { colors } = useTheme()
+  const styles = useStyles(makeStyles)
   const { id } = useLocalSearchParams<{ id: string }>()
   const page = useDraft((s) => s.pages.find((p) => p.id === id))
   const updatePage = useDraft((s) => s.updatePage)
@@ -138,8 +140,8 @@ export default function Crop() {
   )
 }
 
-const styles = StyleSheet.create({
-  stage: { flex: 1, margin: space.lg, backgroundColor: '#E7EBEF', borderRadius: 12 },
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
+  stage: { flex: 1, margin: space.lg, backgroundColor: colors.stage, borderRadius: 12 },
   image: StyleSheet.absoluteFill,
   overlay: StyleSheet.absoluteFill,
   handleHit: { position: 'absolute', width: HANDLE * 2, height: HANDLE * 2, alignItems: 'center', justifyContent: 'center' },

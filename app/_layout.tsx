@@ -5,12 +5,13 @@ import { useFonts } from 'expo-font'
 import { Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
+import * as SystemUI from 'expo-system-ui'
 import { useEffect } from 'react'
 import { queryClient } from '@/api/queryClient'
 import { useDraft } from '@/store/draft'
 import { useSession } from '@/store/session'
 import { useSettings } from '@/store/settings'
-import { colors } from '@/theme'
+import { useTheme } from '@/theme'
 import { startupCleanup } from '@/upload/pending'
 
 void SplashScreen.preventAutoHideAsync()
@@ -24,6 +25,8 @@ export default function RootLayout() {
     SourceSerif4_700Bold,
   })
   const status = useSession((s) => s.status)
+  const settingsLoaded = useSettings((s) => s.loaded)
+  const { colors, dark } = useTheme()
 
   useEffect(() => {
     void (async () => {
@@ -45,14 +48,18 @@ export default function RootLayout() {
   }, [status])
 
   useEffect(() => {
-    if (fontsLoaded && status !== 'loading') void SplashScreen.hideAsync()
-  }, [fontsLoaded, status])
+    void SystemUI.setBackgroundColorAsync(colors.paper).catch(() => undefined)
+  }, [colors.paper])
 
-  if (!fontsLoaded || status === 'loading') return null
+  useEffect(() => {
+    if (fontsLoaded && settingsLoaded && status !== 'loading') void SplashScreen.hideAsync()
+  }, [fontsLoaded, settingsLoaded, status])
+
+  if (!fontsLoaded || !settingsLoaded || status === 'loading') return null
 
   return (
     <QueryClientProvider client={queryClient}>
-      <StatusBar style="dark" />
+      <StatusBar style={dark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper } }}>
         <Stack.Protected guard={status === 'signedIn'}>
           <Stack.Screen name="(tabs)" />
@@ -60,7 +67,6 @@ export default function RootLayout() {
           <Stack.Screen name="crop" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
           <Stack.Screen name="annotate" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
           <Stack.Screen name="resize" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
-          <Stack.Screen name="magnify" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
           <Stack.Screen name="review" options={{ gestureEnabled: false }} />
           <Stack.Screen name="text" />
           <Stack.Screen name="pdf" />

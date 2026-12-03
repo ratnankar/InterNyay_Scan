@@ -8,9 +8,11 @@ import { DocRow } from '@/components/DocRow'
 import { Chip, EmptyState, ListLabel, Screen, SearchBar, SkeletonRows } from '@/components/ui'
 import { byNewest, matchesDoc, searchPlaceholder, type SearchIn } from '@/utils/docSearch'
 import { PAGE_SIZE, usePaged } from '@/utils/usePaged'
-import { colors, space, type } from '@/theme'
+import { type Theme, space, useStyles, useTheme } from '@/theme'
 
 export default function Documents() {
+  const { colors, type } = useTheme()
+  const styles = useStyles(makeStyles)
   const documents = useAllDocuments()
   const { describe, clientNames, caseTitles } = useNameLookups()
   const [mode, setMode] = useState<SearchIn>({ client: false, case: false })
@@ -92,7 +94,7 @@ export default function Documents() {
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   content: { padding: space.lg, paddingBottom: space.xxl * 2 },
   header: { gap: space.md, marginBottom: space.md },
   chips: { flexDirection: 'row', gap: space.sm },

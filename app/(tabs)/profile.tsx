@@ -7,14 +7,16 @@ import { clearExports } from '@/pdf/localPdf'
 import type { OcrLanguage } from '@/ocr/types'
 import { useSession } from '@/store/session'
 import { useSettings } from '@/store/settings'
-import { colors, space, type } from '@/theme'
+import { type Theme, type ThemeMode, space, useStyles, useTheme } from '@/theme'
 import { usePendingRows } from '@/upload/usePending'
 import { initials } from '@/utils/format'
 
 export default function Profile() {
+  const { type } = useTheme()
+  const styles = useStyles(makeStyles)
   const user = useSession((s) => s.user)
   const signOut = useSession((s) => s.signOut)
-  const { language, quality, setLanguage, setQuality } = useSettings()
+  const { language, quality, theme, setLanguage, setQuality, setTheme } = useSettings()
   const { waiting } = usePendingRows()
 
   const confirmSignOut = () => {
@@ -52,6 +54,23 @@ export default function Profile() {
               {user?.email ?? ''}
             </Text>
             {user?.advocateName ? <Text style={type.small} numberOfLines={1}>{`Associate of ${user.advocateName}`}</Text> : null}
+          </View>
+        </Card>
+
+        <Text style={[type.heading, styles.section]}>Appearance</Text>
+        <Card style={styles.settings}>
+          <View style={styles.setting}>
+            <Text style={type.label}>Theme</Text>
+            <Segmented<ThemeMode>
+              value={theme}
+              onChange={setTheme}
+              options={[
+                { id: 'system', label: 'System' },
+                { id: 'light', label: 'Light' },
+                { id: 'dark', label: 'Dark' },
+              ]}
+            />
+            <Text style={type.caption}>System follows the dark mode setting of your phone.</Text>
           </View>
         </Card>
 
@@ -93,7 +112,7 @@ export default function Profile() {
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   content: { padding: space.lg, paddingBottom: space.xxl * 2 },
   account: { flexDirection: 'row', alignItems: 'center', gap: space.lg, marginTop: space.md },
   accountText: { flex: 1, gap: 2 },

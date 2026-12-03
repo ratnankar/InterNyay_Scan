@@ -1,6 +1,6 @@
 import { Feather } from '@expo/vector-icons'
 import { Pressable, StyleSheet, View } from 'react-native'
-import { colors, shadow } from '@/theme'
+import { type Theme, shadow, useStyles, useTheme } from '@/theme'
 import { tap } from '@/utils/haptics'
 
 export function Seal({
@@ -14,6 +14,8 @@ export function Seal({
   label: string
   tone?: 'dark' | 'light'
 }) {
+  const { colors } = useTheme()
+  const styles = useStyles(makeStyles)
   const inner = size - 14
   const light = tone === 'light'
   const mark = (
@@ -32,7 +34,7 @@ export function Seal({
           { width: inner, height: inner, borderRadius: inner / 2 },
         ]}
       >
-        <Feather name="camera" size={size * 0.38} color={light ? colors.barDeep : colors.white} />
+        <Feather name="camera" size={size * 0.38} color={light ? colors.navy : colors.white} />
       </View>
     </View>
   )
@@ -58,9 +60,9 @@ export function Seal({
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   outer: { alignItems: 'center', justifyContent: 'center' },
-  outerDark: { backgroundColor: colors.barDeep },
+  outerDark: { backgroundColor: colors.navy },
   outerLight: { backgroundColor: 'rgba(255,255,255,0.22)' },
   ring: { borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   ringDark: { borderColor: 'rgba(255,255,255,0.55)', backgroundColor: colors.bar },

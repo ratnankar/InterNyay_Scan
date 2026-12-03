@@ -1,6 +1,7 @@
 import {
   AlphaType,
   BlendMode,
+  BlurStyle,
   ColorType,
   FilterMode,
   ImageFormat,
@@ -221,9 +222,11 @@ function drawStroke(canvas: SkCanvas, stroke: Stroke, w: number, h: number, shor
   if (stroke.points.length < 2) return
   const paint = Skia.Paint()
   paint.setAntiAlias(true)
-  const size = Math.max(1, stroke.width * short)
-  if (stroke.kind === 'clean') paint.setColor(Skia.Color('#FFFFFF'))
-  else if (stroke.kind === 'magic' && fill) paint.setShader(fill)
+  const size = Math.max(1, stroke.width * short) * (stroke.kind === 'clean' ? 1.2 : 1)
+  if (stroke.kind === 'clean') {
+    paint.setColor(Skia.Color('#FFFFFF'))
+    paint.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, size * 0.08, true))
+  } else if (stroke.kind === 'magic' && fill) paint.setShader(fill)
   else if (stroke.kind === 'magic') paint.setColor(Skia.Color('#FFFFFF'))
   else {
     paint.setColor(Skia.Color(stroke.color))

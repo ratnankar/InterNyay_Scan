@@ -7,9 +7,10 @@ import { DocActions } from '@/components/DocActions'
 import { DocRow } from '@/components/DocRow'
 import { Button, EmptyState, Header, Screen, SkeletonRows } from '@/components/ui'
 import { startScan } from '@/pipeline/useScanFlow'
-import { space } from '@/theme'
+import { type Theme, space, useStyles } from '@/theme'
 
 export default function Folder() {
+  const styles = useStyles(makeStyles)
   const params = useLocalSearchParams<{ kind: string; id: string; title: string; clientId?: string }>()
   const kind = params.kind === 'case' ? 'case' : 'client'
   const id = Number(params.id)
@@ -49,7 +50,7 @@ export default function Folder() {
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   content: { padding: space.lg },
   footer: { padding: space.lg },
 })

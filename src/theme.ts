@@ -1,27 +1,9 @@
-import { StyleSheet } from 'react-native'
+import { useMemo } from 'react'
+import { StyleSheet, useColorScheme } from 'react-native'
+import { darkPalette, lightPalette, type Palette } from '@/palette'
+import { useSettings } from '@/store/settings'
 
-export const colors = {
-  paper: '#F4F6F8',
-  surface: '#FFFFFF',
-  ink: '#14202E',
-  inkSoft: '#4A5868',
-  inkFaint: '#5F6B78',
-  line: '#DCE2E8',
-  bar: '#1D4E89',
-  barDeep: '#123A68',
-  barTint: '#E6EEF7',
-  seal: '#A82B26',
-  sealTint: '#F8E5E3',
-  ok: '#256A4B',
-  okTint: '#E2F1EA',
-  ochre: '#8A5A12',
-  ochreTint: '#F7EBD6',
-  scrim: 'rgba(20,32,46,0.45)',
-  white: '#FFFFFF',
-  onBar: 'rgba(255,255,255,0.78)',
-  onBarTint: 'rgba(255,255,255,0.16)',
-  focus: '#2F6FB5',
-}
+export type { Palette } from '@/palette'
 
 export const fonts = {
   serif: 'SourceSerif4_600SemiBold',
@@ -42,12 +24,35 @@ export const shadow = {
 
 export const radius = { sm: 8, md: 12, lg: 18, pill: 999 }
 
-export const type = StyleSheet.create({
-  display: { fontFamily: fonts.serifBold, fontSize: 30, lineHeight: 36, color: colors.ink },
-  title: { fontFamily: fonts.serif, fontSize: 22, lineHeight: 28, color: colors.ink },
-  heading: { fontFamily: fonts.sansSemi, fontSize: 16, lineHeight: 22, color: colors.ink },
-  body: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 22, color: colors.ink },
-  small: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 18, color: colors.inkSoft },
-  caption: { fontFamily: fonts.sans, fontSize: 12, lineHeight: 16, color: colors.inkSoft },
-  label: { fontFamily: fonts.sansMedium, fontSize: 13, lineHeight: 18, color: colors.inkSoft },
-})
+function makeType(colors: Palette) {
+  return StyleSheet.create({
+    display: { fontFamily: fonts.serifBold, fontSize: 30, lineHeight: 36, color: colors.ink },
+    title: { fontFamily: fonts.serif, fontSize: 22, lineHeight: 28, color: colors.ink },
+    heading: { fontFamily: fonts.sansSemi, fontSize: 16, lineHeight: 22, color: colors.ink },
+    body: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 22, color: colors.ink },
+    small: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 18, color: colors.inkSoft },
+    caption: { fontFamily: fonts.sans, fontSize: 12, lineHeight: 16, color: colors.inkSoft },
+    label: { fontFamily: fonts.sansMedium, fontSize: 13, lineHeight: 18, color: colors.inkSoft },
+  })
+}
+
+export type Theme = { dark: boolean; colors: Palette; type: ReturnType<typeof makeType> }
+
+export type ThemeMode = 'system' | 'light' | 'dark'
+
+const themes: { light: Theme; dark: Theme } = {
+  light: { dark: false, colors: lightPalette, type: makeType(lightPalette) },
+  dark: { dark: true, colors: darkPalette, type: makeType(darkPalette) },
+}
+
+export function useTheme(): Theme {
+  const mode = useSettings((s) => s.theme)
+  const system = useColorScheme()
+  const scheme = mode === 'system' ? (system === 'dark' ? 'dark' : 'light') : mode
+  return themes[scheme]
+}
+
+export function useStyles<T>(factory: (theme: Theme) => T): T {
+  const theme = useTheme()
+  return useMemo(() => factory(theme), [factory, theme])
+}

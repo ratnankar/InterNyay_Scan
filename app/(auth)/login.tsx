@@ -8,9 +8,11 @@ import { Banner, Button, Field, Screen, Segmented } from '@/components/ui'
 import { useSession } from '@/store/session'
 import { warn } from '@/utils/haptics'
 import type { InputInstance } from '@/utils/refs'
-import { colors, fonts, radius, space, type } from '@/theme'
+import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
 
 export default function Login() {
+  const { colors, type } = useTheme()
+  const styles = useStyles(makeStyles)
   const signIn = useSession((s) => s.signIn)
   const signInWithGoogle = useSession((s) => s.signInWithGoogle)
   const [email, setEmail] = useState('')
@@ -157,7 +159,7 @@ export default function Login() {
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   flex: { flex: 1 },
   content: { flexGrow: 1, justifyContent: 'center', padding: space.xl, gap: space.xl },
   brand: { gap: space.sm },

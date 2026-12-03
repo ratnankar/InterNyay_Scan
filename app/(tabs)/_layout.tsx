@@ -5,7 +5,7 @@ import { Platform, StyleSheet, View, type ColorValue } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Seal } from '@/components/Seal'
 import { startScan } from '@/pipeline/useScanFlow'
-import { colors, fonts } from '@/theme'
+import { type Theme, fonts, useStyles, useTheme } from '@/theme'
 import { usePendingRows } from '@/upload/usePending'
 
 type IconName = ComponentProps<typeof Feather>['name']
@@ -15,6 +15,8 @@ const icon =
   ({ color, size }: { color: ColorValue; size: number }) => <Feather name={name} size={size} color={color as string} />
 
 export default function TabsLayout() {
+  const { colors } = useTheme()
+  const styles = useStyles(makeStyles)
   const insets = useSafeAreaInsets()
   const { waiting } = usePendingRows()
   const bottom = Math.max(insets.bottom, Platform.OS === 'android' ? 8 : 0)
@@ -23,7 +25,7 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.bar,
+        tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.inkFaint,
         tabBarLabelStyle: { fontFamily: fonts.sansMedium, fontSize: 11 },
         tabBarStyle: {
@@ -33,7 +35,7 @@ export default function TabsLayout() {
           paddingBottom: bottom,
           paddingTop: 6,
         },
-        tabBarBadgeStyle: { backgroundColor: colors.ochre, color: colors.white, fontFamily: fonts.sansSemi, fontSize: 11 },
+        tabBarBadgeStyle: { backgroundColor: colors.ochre, color: colors.onOchre, fontFamily: fonts.sansSemi, fontSize: 11 },
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: icon('home') }} />
@@ -63,6 +65,6 @@ export default function TabsLayout() {
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   slot: { flex: 1, alignItems: 'center', justifyContent: 'flex-start', marginTop: -22 },
 })

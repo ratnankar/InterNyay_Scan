@@ -14,13 +14,14 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { colors, fonts, hit, radius, space, type } from '@/theme'
+import { type Palette, type Theme, fonts, hit, radius, space, useStyles, useTheme } from '@/theme'
 import { tap } from '@/utils/haptics'
 import type { InputInstance } from '@/utils/refs'
 
 type IconName = ComponentProps<typeof Feather>['name']
 
 export function Screen({ children, edges = ['top'], style }: { children: ReactNode; edges?: ('top' | 'bottom')[]; style?: StyleProp<ViewStyle> }) {
+  const styles = useStyles(makeStyles)
   return (
     <SafeAreaView edges={edges} style={[styles.screen, style]}>
       {children}
@@ -37,6 +38,8 @@ export function Header({
   onBack?: () => void
   right?: ReactNode
 }) {
+  const { colors } = useTheme()
+  const styles = useStyles(makeStyles)
   return (
     <View style={styles.header}>
       <View style={styles.headerSide}>
@@ -77,7 +80,11 @@ export function Button({
   disabled?: boolean
   style?: StyleProp<ViewStyle>
 }) {
+  const { colors } = useTheme()
+  const styles = useStyles(makeStyles)
   const off = disabled || loading
+  const fill = buttonVariants(colors)[variant]
+  const ink = buttonText(colors)[variant]
   return (
     <Pressable
       onPress={() => {
@@ -88,33 +95,33 @@ export function Button({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!off, busy: !!loading }}
-      style={({ pressed }) => [styles.button, buttonVariants[variant], off && styles.buttonOff, pressed && styles.buttonPressed, style]}
+      style={({ pressed }) => [styles.button, fill, off && styles.buttonOff, pressed && styles.buttonPressed, style]}
     >
       {loading ? (
-        <ActivityIndicator color={variant === 'primary' || variant === 'danger' ? colors.white : colors.bar} />
+        <ActivityIndicator color={ink} />
       ) : (
         <>
-          {icon ? <Feather name={icon} size={18} color={buttonText[variant]} /> : null}
-          <Text style={[styles.buttonLabel, { color: buttonText[variant] }]}>{label}</Text>
+          {icon ? <Feather name={icon} size={18} color={ink} /> : null}
+          <Text style={[styles.buttonLabel, { color: ink }]}>{label}</Text>
         </>
       )}
     </Pressable>
   )
 }
 
-const buttonVariants = StyleSheet.create({
-  primary: { backgroundColor: colors.bar },
-  secondary: { backgroundColor: colors.barTint },
-  danger: { backgroundColor: colors.seal },
+const buttonVariants = (c: Palette) => ({
+  primary: { backgroundColor: c.bar },
+  secondary: { backgroundColor: c.barTint },
+  danger: { backgroundColor: c.seal },
   ghost: { backgroundColor: 'transparent' },
 })
 
-const buttonText = {
-  primary: colors.white,
-  secondary: colors.barDeep,
-  danger: colors.white,
-  ghost: colors.bar,
-}
+const buttonText = (c: Palette) => ({
+  primary: c.white,
+  secondary: c.barDeep,
+  danger: c.onSeal,
+  ghost: c.accent,
+})
 
 export function Chip({
   label,
@@ -129,6 +136,8 @@ export function Chip({
   icon?: IconName
   onClear?: () => void
 }) {
+  const { colors } = useTheme()
+  const styles = useStyles(makeStyles)
   return (
     <Pressable
       onPress={onPress}
@@ -152,10 +161,13 @@ export function Chip({
 }
 
 export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const styles = useStyles(makeStyles)
   return <View style={[styles.card, style]}>{children}</View>
 }
 
 export function SectionTitle({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
+  const { type } = useTheme()
+  const styles = useStyles(makeStyles)
   return (
     <View style={styles.sectionRow}>
       <Text style={type.heading}>{title}</Text>
@@ -169,7 +181,9 @@ export function SectionTitle({ title, action, onAction }: { title: string; actio
 }
 
 export function Pill({ label, tone }: { label: string; tone: 'ok' | 'warn' | 'bad' | 'info' | 'mute' }) {
-  const t = pillTones[tone]
+  const { colors } = useTheme()
+  const styles = useStyles(makeStyles)
+  const t = pillTones(colors)[tone]
   return (
     <View style={[styles.pill, { backgroundColor: t.bg }]}>
       <Text style={[styles.pillLabel, { color: t.fg }]}>{label}</Text>
@@ -177,15 +191,16 @@ export function Pill({ label, tone }: { label: string; tone: 'ok' | 'warn' | 'ba
   )
 }
 
-const pillTones = {
-  ok: { bg: colors.okTint, fg: colors.ok },
-  warn: { bg: colors.ochreTint, fg: colors.ochre },
-  bad: { bg: colors.sealTint, fg: colors.seal },
-  info: { bg: colors.barTint, fg: colors.barDeep },
-  mute: { bg: colors.paper, fg: colors.inkSoft },
-}
+const pillTones = (c: Palette) => ({
+  ok: { bg: c.okTint, fg: c.ok },
+  warn: { bg: c.ochreTint, fg: c.ochre },
+  bad: { bg: c.sealTint, fg: c.seal },
+  info: { bg: c.barTint, fg: c.barDeep },
+  mute: { bg: c.paper, fg: c.inkSoft },
+})
 
 export function ProgressBar({ fraction }: { fraction: number }) {
+  const styles = useStyles(makeStyles)
   const pct = Math.max(0, Math.min(1, fraction)) * 100
   return (
     <View style={styles.track}>
@@ -207,6 +222,8 @@ export function EmptyState({
   action?: string
   onAction?: () => void
 }) {
+  const { colors, type } = useTheme()
+  const styles = useStyles(makeStyles)
   return (
     <View style={styles.empty}>
       <View style={styles.emptyIcon}>
@@ -220,6 +237,8 @@ export function EmptyState({
 }
 
 export function ListLabel({ title, shown, total }: { title: string; shown: number; total: number }) {
+  const { type } = useTheme()
+  const styles = useStyles(makeStyles)
   return (
     <View style={styles.listLabel}>
       <Text style={type.heading}>{title}</Text>
@@ -229,6 +248,7 @@ export function ListLabel({ title, shown, total }: { title: string; shown: numbe
 }
 
 export function Skeleton({ style }: { style?: StyleProp<ViewStyle> }) {
+  const styles = useStyles(makeStyles)
   const opacity = useRef(new Animated.Value(0.55)).current
   useEffect(() => {
     let loop: Animated.CompositeAnimation | null = null
@@ -252,6 +272,7 @@ export function Skeleton({ style }: { style?: StyleProp<ViewStyle> }) {
 }
 
 export function SkeletonRows({ count = 4 }: { count?: number }) {
+  const styles = useStyles(makeStyles)
   return (
     <View accessibilityLabel="Loading" accessibilityRole="progressbar">
       {Array.from({ length: count }, (_, i) => (
@@ -278,7 +299,9 @@ export function Banner({
   action?: string
   onAction?: () => void
 }) {
-  const t = bannerTones[tone]
+  const styles = useStyles(makeStyles)
+  const { colors } = useTheme()
+  const t = bannerTones(colors)[tone]
   return (
     <View style={[styles.banner, { backgroundColor: t.bg }]} accessibilityRole="alert">
       <Feather name={tone === 'info' ? 'info' : 'alert-circle'} size={18} color={t.fg} style={styles.bannerIcon} />
@@ -292,13 +315,14 @@ export function Banner({
   )
 }
 
-const bannerTones = {
-  bad: { bg: colors.sealTint, fg: colors.seal },
-  warn: { bg: colors.ochreTint, fg: colors.ochre },
-  info: { bg: colors.barTint, fg: colors.barDeep },
-}
+const bannerTones = (c: Palette) => ({
+  bad: { bg: c.sealTint, fg: c.seal },
+  warn: { bg: c.ochreTint, fg: c.ochre },
+  info: { bg: c.barTint, fg: c.barDeep },
+})
 
 export function Avatar({ label, size = 56 }: { label: string; size?: number }) {
+  const styles = useStyles(makeStyles)
   return (
     <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Text style={[styles.avatarText, { fontSize: size * 0.36 }]}>{label}</Text>
@@ -314,6 +338,8 @@ export function Field({
   inputRef,
   ...props
 }: TextInputProps & { label: string; error?: string | null; hint?: string; right?: ReactNode; inputRef?: Ref<InputInstance> }) {
+  const { colors, dark, type } = useTheme()
+  const styles = useStyles(makeStyles)
   const [focused, setFocused] = useState(false)
   return (
     <View style={styles.field}>
@@ -322,6 +348,7 @@ export function Field({
         <TextInput
           ref={inputRef}
           placeholderTextColor={colors.inkFaint}
+          keyboardAppearance={dark ? 'dark' : 'light'}
           accessibilityLabel={label}
           {...props}
           onFocus={(e) => {
@@ -358,10 +385,12 @@ export function SearchBar({
   placeholder: string
   autoFocus?: boolean
 }) {
+  const { colors, dark } = useTheme()
+  const styles = useStyles(makeStyles)
   const [focused, setFocused] = useState(false)
   return (
     <View style={[styles.search, focused && styles.inputFocused]}>
-      <Feather name="search" size={18} color={focused ? colors.bar : colors.inkFaint} />
+      <Feather name="search" size={18} color={focused ? colors.accent : colors.inkFaint} />
       <TextInput
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
@@ -371,6 +400,7 @@ export function SearchBar({
         placeholder={placeholder}
         autoFocus={autoFocus}
         placeholderTextColor={colors.inkFaint}
+          keyboardAppearance={dark ? 'dark' : 'light'}
         style={styles.searchInput}
         autoCapitalize="none"
         autoCorrect={false}
@@ -394,6 +424,7 @@ export function Segmented<T extends string>({
   options: { id: T; label: string }[]
   onChange: (v: T) => void
 }) {
+  const styles = useStyles(makeStyles)
   return (
     <View style={styles.segmented} accessibilityRole="radiogroup">
       {options.map((o) => (
@@ -428,6 +459,8 @@ export function Row({
   right?: ReactNode
   onPress?: () => void
 }) {
+  const { colors, type } = useTheme()
+  const styles = useStyles(makeStyles)
   return (
     <Pressable
       onPress={onPress}
@@ -456,7 +489,7 @@ export function Row({
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.paper },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm, height: 56 },
   headerSide: { width: 108, justifyContent: 'center' },
@@ -492,7 +525,7 @@ const styles = StyleSheet.create({
   chipLabelActive: { color: colors.white },
   card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.lg, borderWidth: 1, borderColor: colors.line },
   sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: space.xl, marginBottom: space.sm },
-  sectionAction: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.bar },
+  sectionAction: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.accent },
   pill: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3, alignSelf: 'flex-start' },
   pillLabel: { fontFamily: fonts.sansMedium, fontSize: 12 },
   track: { height: 6, borderRadius: 3, backgroundColor: colors.line, overflow: 'hidden' },

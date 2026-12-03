@@ -6,7 +6,7 @@
     "scheme": "internyayscan",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "backgroundColor": "#F4F6F8",
     "ios": {
       "bundleIdentifier": "com.internyay.scan",

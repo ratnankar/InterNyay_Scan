@@ -9,13 +9,14 @@ import { PAGE_SIZES, customId, isCustom, limitSheet, pageSizeRatio, type PageSiz
 import { usePreview } from '@/imaging/usePreview'
 import type { EditPage } from '@/pipeline/types'
 import { useDraft } from '@/store/draft'
-import { colors, fonts, radius, space, type } from '@/theme'
+import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
 import { tap } from '@/utils/haptics'
 
 const MIN_SIDE = 90
 const PAD = space.xl
 
 function Handle({ style, label, onDrag }: { style: object; label: string; onDrag: (dx: number, dy: number, done: boolean) => void }) {
+  const styles = useStyles(makeStyles)
   const latest = useRef(onDrag)
   latest.current = onDrag
   const responder = useMemo(
@@ -36,6 +37,8 @@ function Handle({ style, label, onDrag }: { style: object; label: string; onDrag
 }
 
 export default function Resize() {
+  const { colors, type } = useTheme()
+  const styles = useStyles(makeStyles)
   const { id } = useLocalSearchParams<{ id: string }>()
   const page = useDraft((s) => s.pages.find((p) => p.id === id))
   const count = useDraft((s) => s.pages.length)
@@ -115,6 +118,8 @@ export default function Resize() {
   const limitW = Math.max(MIN_SIDE, box.w - PAD * 2)
   const limitH = Math.max(MIN_SIDE, box.h - PAD * 2)
   latest.current = { w: sheetW, h: sheetH, limitW, limitH }
+  const sheetLeft = (box.w - sheetW) / 2
+  const sheetTop = (box.h - sheetH) / 2
 
   const pickCustom = () => {
     tap()
@@ -126,7 +131,7 @@ export default function Resize() {
     if (!cust) return
     if (startSize.current.w === 0) startSize.current = { w: cust.w, h: cust.h }
     const start = startSize.current
-    const next = limitSheet(mode === 'y' ? start.w : start.w + dx, mode === 'x' ? start.h : start.h + dy, limitW, limitH, MIN_SIDE)
+    const next = limitSheet(mode === 'y' ? start.w : start.w + dx * 2, mode === 'x' ? start.h : start.h + dy * 2, limitW, limitH, MIN_SIDE)
     setCust({ w: next.w, h: next.h })
     if (done) {
       startSize.current = { w: 0, h: 0 }
@@ -144,15 +149,15 @@ export default function Resize() {
   return (
     <Screen edges={['top', 'bottom']}>
       <Header title="Resize pages" onBack={() => router.back()} right={<Button label="Apply" onPress={apply} style={styles.apply} />} />
-      <View style={[styles.stage, custom && styles.stageTop]} onLayout={onLayout} {...stage.panHandlers}>
-        <View style={[styles.sheet, { width: sheetW, height: sheetH }, custom && { marginLeft: PAD, marginTop: PAD }]}>
+      <View style={styles.stage} onLayout={onLayout} {...stage.panHandlers}>
+        <View style={[styles.sheet, { width: sheetW, height: sheetH }]}>
           {preview.uri ? <Image source={{ uri: preview.uri }} style={styles.image} resizeMode="contain" /> : <ActivityIndicator color={colors.bar} />}
         </View>
         {custom && cust ? (
           <>
-            <Handle label="Drag to change page width" style={{ left: PAD + sheetW - 22, top: PAD + sheetH / 2 - 22 }} onDrag={dragSize('x')} />
-            <Handle label="Drag to change page height" style={{ left: PAD + sheetW / 2 - 22, top: PAD + sheetH - 22 }} onDrag={dragSize('y')} />
-            <Handle label="Drag to resize the page" style={{ left: PAD + sheetW - 22, top: PAD + sheetH - 22 }} onDrag={dragSize('xy')} />
+            <Handle label="Drag to change page width" style={{ left: sheetLeft + sheetW - 22, top: sheetTop + sheetH / 2 - 22 }} onDrag={dragSize('x')} />
+            <Handle label="Drag to change page height" style={{ left: sheetLeft + sheetW / 2 - 22, top: sheetTop + sheetH - 22 }} onDrag={dragSize('y')} />
+            <Handle label="Drag to resize the page" style={{ left: sheetLeft + sheetW - 22, top: sheetTop + sheetH - 22 }} onDrag={dragSize('xy')} />
           </>
         ) : null}
       </View>
@@ -177,7 +182,7 @@ export default function Resize() {
               accessibilityState={{ selected: on }}
               style={[styles.option, on && styles.optionOn]}
             >
-              <Feather name={o.id === 'auto' ? 'maximize' : 'file'} size={26} color={on ? colors.bar : colors.inkSoft} style={landscape ? styles.rotated : undefined} />
+              <Feather name={o.id === 'auto' ? 'maximize' : 'file'} size={26} color={on ? colors.accent : colors.inkSoft} style={landscape ? styles.rotated : undefined} />
               <Text style={[styles.optionLabel, on && styles.optionLabelOn]} numberOfLines={2}>
                 {o.label}
               </Text>
@@ -191,7 +196,7 @@ export default function Resize() {
           accessibilityState={{ selected: custom }}
           style={[styles.option, custom && styles.optionOn]}
         >
-          <Feather name="move" size={26} color={custom ? colors.bar : colors.inkSoft} />
+          <Feather name="move" size={26} color={custom ? colors.accent : colors.inkSoft} />
           <Text style={[styles.optionLabel, custom && styles.optionLabelOn]}>Custom</Text>
         </Pressable>
       </ScrollView>
@@ -199,9 +204,9 @@ export default function Resize() {
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   apply: { minHeight: 40, paddingHorizontal: space.lg },
-  stage: { flex: 1, marginHorizontal: space.lg, borderRadius: radius.md, backgroundColor: '#E7EBEF', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  stage: { flex: 1, marginHorizontal: space.lg, borderRadius: radius.md, backgroundColor: colors.stage, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   sheet: { backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', shadowColor: '#14202E', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3 },
   image: { width: '100%', height: '100%' },
   note: { paddingHorizontal: space.lg, paddingTop: space.md },
@@ -210,8 +215,7 @@ const styles = StyleSheet.create({
   option: { width: 92, minHeight: 84, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 6, borderWidth: 2, borderColor: 'transparent' },
   optionOn: { backgroundColor: colors.barTint, borderColor: colors.bar },
   optionLabel: { fontFamily: fonts.sansMedium, fontSize: 12, textAlign: 'center', color: colors.inkSoft },
-  optionLabelOn: { color: colors.bar },
-  stageTop: { alignItems: 'flex-start', justifyContent: 'flex-start' },
+  optionLabelOn: { color: colors.accent },
   handleHit: { position: 'absolute', width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   handleDot: { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.white, borderWidth: 3, borderColor: colors.bar },
   rotated: { transform: [{ rotate: '90deg' }] },

@@ -1,6 +1,6 @@
 import { Image, StyleSheet, View } from 'react-native'
 import { lensCenter, lensImage, type Point, type Rect, type Size } from '@/imaging/magnify'
-import { colors } from '@/theme'
+import { type Theme, useStyles } from '@/theme'
 
 type Props = {
   uri: string
@@ -12,6 +12,7 @@ type Props = {
 }
 
 export function Magnifier({ uri, shown, focus, diameter, magnification, box }: Props) {
+  const styles = useStyles(makeStyles)
   const center = lensCenter(focus, diameter, box)
   const image = lensImage(shown, focus, diameter, magnification)
   const arm = Math.max(10, diameter * 0.12)
@@ -34,10 +35,11 @@ export function Magnifier({ uri, shown, focus, diameter, magnification, box }: P
 }
 
 export function FocusRing({ point, size = 26 }: { point: Point; size?: number }) {
+  const styles = useStyles(makeStyles)
   return <View pointerEvents="none" style={[styles.ring, { width: size, height: size, borderRadius: size / 2, left: point.x - size / 2, top: point.y - size / 2 }]} />
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   lens: {
     position: 'absolute',
     overflow: 'hidden',

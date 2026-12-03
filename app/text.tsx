@@ -7,10 +7,12 @@ import { documentsApi } from '@/api/endpoints'
 import { Banner, Button, Field, Header, Screen, SkeletonRows } from '@/components/ui'
 import { joinPageText } from '@/pipeline/prepare'
 import { useDraft } from '@/store/draft'
-import { space, type } from '@/theme'
+import { type Theme, space, useStyles, useTheme } from '@/theme'
 import { success } from '@/utils/haptics'
 
 export default function TextScreen() {
+  const { type } = useTheme()
+  const styles = useStyles(makeStyles)
   const { docId } = useLocalSearchParams<{ docId?: string }>()
   const client = useQueryClient()
   const draftText = useDraft((s) => s.text)
@@ -103,7 +105,7 @@ export default function TextScreen() {
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   flex: { flex: 1 },
   content: { padding: space.lg },
   actions: { flexDirection: 'row', gap: space.md, padding: space.lg },

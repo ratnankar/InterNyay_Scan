@@ -9,7 +9,7 @@ import { DocActions } from '@/components/DocActions'
 import { DocRow } from '@/components/DocRow'
 import { PickerSheet } from '@/components/Sheet'
 import { Banner, Button, Card, Chip, EmptyState, ListLabel, Pill, ProgressBar, Screen, SearchBar, SkeletonRows } from '@/components/ui'
-import { colors, space, type } from '@/theme'
+import { type Theme, space, useStyles, useTheme } from '@/theme'
 import { discardPending, type ScanRow } from '@/upload/pending'
 import { useUploadProgress } from '@/upload/progress'
 import { runUpload } from '@/upload/run'
@@ -38,6 +38,8 @@ function rangeDates(range: Range): { from: string | null; to: string | null } {
 }
 
 export default function MyScans() {
+  const { colors, type } = useTheme()
+  const styles = useStyles(makeStyles)
   const [search, setSearch] = useState('')
   const [mode, setMode] = useState<SearchIn>({ client: false, case: false })
   const [category, setCategory] = useState<string | null>(null)
@@ -228,7 +230,7 @@ export default function MyScans() {
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   content: { padding: space.lg, paddingBottom: space.xxl * 2 },
   title: { marginBottom: space.md },
   chips: { gap: space.sm, paddingVertical: space.md },

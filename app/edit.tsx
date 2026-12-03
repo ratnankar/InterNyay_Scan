@@ -14,7 +14,7 @@ import type { EditPage } from '@/pipeline/types'
 import { collectPages } from '@/pipeline/useScanFlow'
 import { useDraft } from '@/store/draft'
 import { useSettings } from '@/store/settings'
-import { colors, fonts, hit, radius, space, type } from '@/theme'
+import { type Theme, fonts, hit, radius, space, useStyles, useTheme } from '@/theme'
 import { tap } from '@/utils/haptics'
 
 type FeatherName = ComponentProps<typeof Feather>['name']
@@ -36,6 +36,7 @@ const ADD_ACTIONS: ActionItem[] = [
 ]
 
 function Thumb({ page, index, selected, onPress }: { page: EditPage; index: number; selected: boolean; onPress: () => void }) {
+  const styles = useStyles(makeStyles)
   const preview = usePreview(page, 260, 40)
   return (
     <Pressable onPress={onPress} style={[styles.thumb, selected && styles.thumbSelected]} accessibilityLabel={`Page ${index + 1}`} accessibilityState={{ selected }}>
@@ -48,7 +49,9 @@ function Thumb({ page, index, selected, onPress }: { page: EditPage; index: numb
 }
 
 function Tool({ icon, label, onPress, active, danger }: { icon: ToolIcon; label: string; onPress: () => void; active?: boolean; danger?: boolean}) {
-  const color = danger ? colors.seal : active ? colors.bar : colors.ink
+  const { colors } = useTheme()
+  const styles = useStyles(makeStyles)
+  const color = danger ? colors.seal : active ? colors.accent : colors.ink
   return (
     <Pressable
       onPress={() => {
@@ -69,6 +72,8 @@ function Tool({ icon, label, onPress, active, danger }: { icon: ToolIcon; label:
 }
 
 export default function Edit() {
+  const { colors, type } = useTheme()
+  const styles = useStyles(makeStyles)
   const pages = useDraft((s) => s.pages)
   const selectedId = useDraft((s) => s.selectedId)
   const sessionId = useDraft((s) => s.sessionId)
@@ -272,7 +277,6 @@ export default function Edit() {
         <Tool icon={{ set: 'feather', name: 'pen-tool' }} label="Markup" onPress={() => annotate('markup')} />
         <Tool icon={{ set: 'community', name: 'eraser' }} label="Cleanup" onPress={() => annotate('cleanup')} />
         <Tool icon={{ set: 'feather', name: 'maximize-2' }} label="Resize" onPress={() => router.push({ pathname: '/resize', params: { id: page.id } })} />
-        <Tool icon={{ set: 'feather', name: 'zoom-in' }} label="Magnify" onPress={() => router.push({ pathname: '/magnify', params: { id: page.id } })} />
         <Tool icon={{ set: 'feather', name: 'trash-2' }} label="Delete" danger onPress={remove} />
       </ScrollView>
 
@@ -343,10 +347,10 @@ export default function Edit() {
   )
 }
 
-const styles = StyleSheet.create({
-  stage: { flex: 1, marginHorizontal: space.lg, borderRadius: radius.md, backgroundColor: '#E7EBEF', overflow: 'hidden' },
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
+  stage: { flex: 1, marginHorizontal: space.lg, borderRadius: radius.md, backgroundColor: colors.stage, overflow: 'hidden' },
   preview: { flex: 1 },
-  busy: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(244,246,248,0.45)' },
+  busy: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.veil },
   previewError: { position: 'absolute', alignSelf: 'center', top: '45%' },
   filterScroll: { flexGrow: 0, flexShrink: 0 },
   filters: { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
@@ -379,6 +383,6 @@ const styles = StyleSheet.create({
   thumb: { width: 56, height: 74, borderRadius: radius.sm, overflow: 'hidden', borderWidth: 2, borderColor: 'transparent', backgroundColor: colors.line },
   thumbSelected: { borderColor: colors.bar },
   thumbImage: { width: '100%', height: '100%' },
-  thumbBadge: { position: 'absolute', bottom: 2, left: 2, backgroundColor: colors.barDeep, borderRadius: 8, minWidth: 16, height: 16, alignItems: 'center', justifyContent: 'center' },
+  thumbBadge: { position: 'absolute', bottom: 2, left: 2, backgroundColor: colors.navy, borderRadius: 8, minWidth: 16, height: 16, alignItems: 'center', justifyContent: 'center' },
   thumbBadgeText: { color: colors.white, fontSize: 10, fontFamily: fonts.sansSemi },
 })

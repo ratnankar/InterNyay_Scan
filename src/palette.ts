@@ -1,0 +1,92 @@
+export type Palette = {
+  paper: string
+  surface: string
+  ink: string
+  inkSoft: string
+  inkFaint: string
+  line: string
+  bar: string
+  barDeep: string
+  barTint: string
+  accent: string
+  navy: string
+  stage: string
+  seal: string
+  sealTint: string
+  onSeal: string
+  ok: string
+  okTint: string
+  onOk: string
+  ochre: string
+  ochreTint: string
+  onOchre: string
+  scrim: string
+  white: string
+  onBar: string
+  onBarTint: string
+  focus: string
+  veil: string
+  veilStrong: string
+}
+
+export const lightPalette: Palette = {
+  paper: '#F4F6F8',
+  surface: '#FFFFFF',
+  ink: '#14202E',
+  inkSoft: '#4A5868',
+  inkFaint: '#5F6B78',
+  line: '#DCE2E8',
+  bar: '#1D4E89',
+  barDeep: '#123A68',
+  barTint: '#E6EEF7',
+  accent: '#1D4E89',
+  navy: '#123A68',
+  stage: '#E7EBEF',
+  seal: '#A82B26',
+  sealTint: '#F8E5E3',
+  onSeal: '#FFFFFF',
+  ok: '#256A4B',
+  okTint: '#E2F1EA',
+  onOk: '#FFFFFF',
+  ochre: '#8A5A12',
+  ochreTint: '#F7EBD6',
+  onOchre: '#FFFFFF',
+  scrim: 'rgba(20,32,46,0.45)',
+  white: '#FFFFFF',
+  onBar: 'rgba(255,255,255,0.78)',
+  onBarTint: 'rgba(255,255,255,0.16)',
+  focus: '#2F6FB5',
+  veil: 'rgba(244,246,248,0.45)',
+  veilStrong: 'rgba(255,255,255,0.8)',
+}
+
+export const darkPalette: Palette = {
+  paper: '#0E151D',
+  surface: '#17212C',
+  ink: '#E6ECF2',
+  inkSoft: '#AAB7C4',
+  inkFaint: '#8D9BAA',
+  line: '#2A3643',
+  bar: '#3A78C2',
+  barDeep: '#A9CCF3',
+  barTint: '#1F3450',
+  accent: '#8DBBEF',
+  navy: '#123A68',
+  stage: '#0A1017',
+  seal: '#F0817B',
+  sealTint: '#3A1F20',
+  onSeal: '#2A0F0E',
+  ok: '#6FD0A0',
+  okTint: '#17332A',
+  onOk: '#0B2A1D',
+  ochre: '#E6B25E',
+  ochreTint: '#3A2E14',
+  onOchre: '#2B1D05',
+  scrim: 'rgba(0,0,0,0.6)',
+  white: '#FFFFFF',
+  onBar: 'rgba(255,255,255,0.78)',
+  onBarTint: 'rgba(255,255,255,0.16)',
+  focus: '#6FA8E8',
+  veil: 'rgba(10,16,23,0.55)',
+  veilStrong: 'rgba(23,33,44,0.85)',
+}

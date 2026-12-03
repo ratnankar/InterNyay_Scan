@@ -10,7 +10,7 @@ import { DocRow } from '@/components/DocRow'
 import { Card, EmptyState, Screen, SectionTitle, SkeletonRows } from '@/components/ui'
 import { startScan } from '@/pipeline/useScanFlow'
 import { useSession } from '@/store/session'
-import { colors, fonts, radius, space, type } from '@/theme'
+import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
 import { usePendingRows } from '@/upload/usePending'
 import { firstName, greeting } from '@/utils/format'
 import { tap } from '@/utils/haptics'
@@ -30,6 +30,8 @@ function today(): string {
 }
 
 function ImportTile({ icon, label, hint, onPress }: { icon: 'image' | 'file'; label: string; hint: string; onPress: () => void }) {
+  const { colors } = useTheme()
+  const styles = useStyles(makeStyles)
   return (
     <Pressable
       onPress={() => {
@@ -54,6 +56,8 @@ function ImportTile({ icon, label, hint, onPress }: { icon: 'image' | 'file'; la
 }
 
 export default function Home() {
+  const { colors, type } = useTheme()
+  const styles = useStyles(makeStyles)
   const user = useSession((s) => s.user)
   const recent = useRecentScans()
   const { waiting } = usePendingRows()
@@ -103,7 +107,7 @@ export default function Home() {
             accessibilityLabel="Scan with camera"
             style={({ pressed }) => [styles.cta, pressed && styles.tilePressed]}
           >
-            <Feather name="camera" size={22} color={colors.barDeep} />
+            <Feather name="camera" size={22} color={colors.navy} />
             <Text style={styles.ctaText}>Scan with camera</Text>
           </Pressable>
           <View style={styles.tileRow}>
@@ -148,7 +152,7 @@ export default function Home() {
   )
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   content: { padding: space.lg, paddingBottom: space.xxl * 2 },
   greeting: { fontFamily: fonts.serif, fontSize: 26, lineHeight: 32, color: colors.ink },
   sub: { marginTop: 2, marginBottom: space.lg },
@@ -159,7 +163,7 @@ const styles = StyleSheet.create({
   heroTitle: { fontFamily: fonts.serifBold, fontSize: 24, lineHeight: 30, color: colors.white },
   heroBody: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 19, color: colors.onBar, maxWidth: '82%', marginBottom: space.xs },
   cta: { minHeight: 56, borderRadius: radius.md, backgroundColor: colors.white, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
-  ctaText: { fontFamily: fonts.sansSemi, fontSize: 16, color: colors.barDeep },
+  ctaText: { fontFamily: fonts.sansSemi, fontSize: 16, color: colors.navy },
   tileRow: { flexDirection: 'row', gap: space.md },
   tile: { flex: 1, minHeight: 56, borderRadius: radius.md, backgroundColor: colors.onBarTint, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md },
   tilePressed: { opacity: 0.8, transform: [{ scale: 0.98 }] },
