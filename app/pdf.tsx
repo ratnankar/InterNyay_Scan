@@ -87,7 +87,7 @@ export default function PdfViewer() {
               data={pages}
               keyExtractor={(p, i) => `${i}-${p.uri}`}
               nestedScrollEnabled
-              contentContainerStyle={styles.list}
+              contentContainerStyle={[styles.list, pages.length === 1 && styles.single]}
               initialNumToRender={2}
               windowSize={5}
               renderItem={({ item, index }) => (
@@ -131,6 +131,8 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   actions: { flexDirection: 'row' },
   iconBtn: { width: hit, height: hit, alignItems: 'center', justifyContent: 'center' },
   list: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md },
+  // A lone page is centred vertically; taller (zoomed) pages still scroll normally.
+  single: { flexGrow: 1, justifyContent: 'center' },
   pageWrap: { backgroundColor: colors.surface, borderRadius: radius.sm, overflow: 'hidden', borderWidth: 1, borderColor: colors.line },
   zoomBar: {
     flexDirection: 'row',
