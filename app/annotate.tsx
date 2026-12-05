@@ -2,9 +2,8 @@ import { Feather } from '@expo/vector-icons'
 import Slider from '@react-native-community/slider'
 import { Canvas, Circle, Path, Skia } from '@shopify/react-native-skia'
 import { router, useLocalSearchParams } from 'expo-router'
-import { File } from 'expo-file-system'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, BackHandler, type LayoutChangeEvent, PanResponder, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, BackHandler, type LayoutChangeEvent, PanResponder, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { Magnifier } from '@/components/Magnifier'
 import { SwapImage } from '@/components/SwapImage'
 import { Sheet } from '@/components/Sheet'
@@ -15,7 +14,6 @@ import {
   TEXT_COLORS,
   clamp01,
   orientedSize,
-  replaceLine,
   shortEdge,
   simplifyPoints,
   textBounds,
@@ -23,14 +21,10 @@ import {
   type StrokeKind,
   type TextBox,
 } from '@/imaging/marks'
-import { measureText, renderToFile } from '@/imaging/render'
+import { measureText } from '@/imaging/render'
 import { usePreview } from '@/imaging/usePreview'
-import { recognizeLines } from '@/ocr/recognize'
-import type { OcrLine } from '@/ocr/types'
-import { draftDir } from '@/pipeline/importPages'
 import type { EditPage } from '@/pipeline/types'
 import { useDraft } from '@/store/draft'
-import { useSettings } from '@/store/settings'
 import { type Theme, fonts, hit, radius, space, useStyles, useTheme } from '@/theme'
 import { tap } from '@/utils/haptics'
 import { newId } from '@/utils/format'
@@ -42,12 +36,12 @@ type Rect = { x: number; y: number; w: number; h: number }
 const LOUPE = 132
 const LOUPE_ZOOM = 2.5
 const MODES: Mode[] = ['markup', 'magic', 'cleanup', 'text']
-const TITLES: Record<Mode, string> = { markup: 'Markup', magic: 'Magic eraser', cleanup: 'Cleanup', text: 'Edit text' }
+const TITLES: Record<Mode, string> = { markup: 'Markup', magic: 'Magic eraser', cleanup: 'Cleanup', text: 'Add text' }
 const HINTS: Record<Mode, string> = {
   markup: 'Draw on the page with a pen or highlighter.',
   magic: 'Paint over a stain, mark or signature. It is filled in with the paper around it.',
   cleanup: 'Paint over anything you want wiped to clean white.',
-  text: 'Add text, or tap Find text to replace what is already printed.',
+  text: 'Tap Add text, type your words, then drag the box wherever you want it on the page.',
 }
 
 function Swatches({ palette, value, onChange }: { palette: string[]; value: string; onChange: (c: string) => void }) {
@@ -183,8 +177,6 @@ export default function Annotate() {
   const { id, mode: modeParam } = useLocalSearchParams<{ id: string; mode?: string }>()
   const mode: Mode = MODES.includes(modeParam as Mode) ? (modeParam as Mode) : 'markup'
   const page = useDraft((s) => s.pages.find((p) => p.id === id))
-  const sessionId = useDraft((s) => s.sessionId)
-  const language = useSettings((s) => s.language)
 
   const [strokes, setStrokes] = useState<Stroke[]>(page?.strokes ?? [])
   const [texts, setTexts] = useState<TextBox[]>(page?.texts ?? [])
@@ -204,9 +196,7 @@ export default function Annotate() {
   const [eraseWidth, setEraseWidth] = useState(0.045)
 
   const [selected, setSelected] = useState<string | null>(null)
-  const [editing, setEditing] = useState<{ id: string | null; value: string } | null>(null)
-  const [lines, setLines] = useState<{ lines: OcrLine[]; width: number; height: number } | null>(null)
-  const [finding, setFinding] = useState(false)
+  const [editing, setEditing] = useState<{ value: string } | null>(null)
 
   const content = page ? orientedSize(page) : { width: 1, height: 1 }
   const rect: Rect = useMemo(() => {
@@ -365,43 +355,12 @@ export default function Annotate() {
   const saveText = () => {
     if (!editing) return
     const value = editing.value.trim()
-    if (editing.id) {
-      if (value.length === 0) {
-        commit({ strokes, texts: texts.filter((t) => t.id !== editing.id) })
-        setSelected(null)
-      } else {
-        patchText(editing.id, { text: value })
-      }
-    } else if (value.length > 0) {
+    if (value.length > 0) {
       const fresh: TextBox = { id: newId(), text: value, cx: 0.5, cy: 0.5, size: 0.035, w: 0.6, color: TEXT_COLORS[0], bg: false, rot: 0 }
       commit({ strokes, texts: [...texts, fresh] })
       setSelected(fresh.id)
     }
     setEditing(null)
-  }
-
-  const findText = async () => {
-    setFinding(true)
-    setSelected(null)
-    try {
-      const out = await renderToFile(working, 1600, 80, new File(draftDir(sessionId), 'detect.jpg'))
-      const found = await recognizeLines(out.uri, language)
-      if (found.length === 0) Alert.alert('No text found', 'Try a clearer page, or add text with the Add text button.')
-      setLines({ lines: found, width: out.width, height: out.height })
-    } catch (e) {
-      Alert.alert('Could not read the page', e instanceof Error ? e.message : 'Please try again.')
-    } finally {
-      setFinding(false)
-    }
-  }
-
-  const pickLine = (line: OcrLine) => {
-    if (!lines) return
-    const made = replaceLine(line, lines.width, lines.height, content.width, content.height, newId())
-    commit({ strokes: [...strokes, made.erase], texts: [...texts, made.box] })
-    setLines({ ...lines, lines: lines.lines.filter((l) => l !== line) })
-    setSelected(made.box.id)
-    setEditing({ id: made.box.id, value: made.box.text })
   }
 
   const palette = tool === 'highlight' ? HIGHLIGHT_COLORS : PEN_COLORS
@@ -450,7 +409,7 @@ export default function Annotate() {
           <Magnifier uri={preview.uri} shown={rect} focus={touch} diameter={LOUPE} magnification={LOUPE_ZOOM} box={box} />
         ) : null}
 
-        {mode === 'text' && !lines
+        {mode === 'text'
           ? texts.map((t) => (
               <TextFrame
                 key={t.id}
@@ -463,27 +422,7 @@ export default function Annotate() {
             ))
           : null}
 
-        {mode === 'text' && lines
-          ? lines.lines.map((l, i) => (
-              <Pressable
-                key={`${i}-${l.text}`}
-                onPress={() => pickLine(l)}
-                accessibilityRole="button"
-                accessibilityLabel={`Replace text: ${l.text}`}
-                style={[
-                  styles.line,
-                  {
-                    left: rect.x + (l.x / lines.width) * rect.w - 3,
-                    top: rect.y + (l.y / lines.height) * rect.h - 3,
-                    width: (l.w / lines.width) * rect.w + 6,
-                    height: Math.max(22, (l.h / lines.height) * rect.h + 6),
-                  },
-                ]}
-              />
-            ))
-          : null}
-
-        {preview.busy || finding ? (
+        {preview.busy ? (
           <View style={styles.busy} pointerEvents="none">
             <ActivityIndicator color={colors.bar} />
           </View>
@@ -527,32 +466,23 @@ export default function Annotate() {
 
         {mode === 'text' ? (
           <>
-            {lines ? (
-              <View style={styles.toolRow}>
-                <Text style={[type.small, styles.flex]}>Tap a highlighted line to replace its text.</Text>
-                <Button label="Cancel" variant="secondary" onPress={() => setLines(null)} style={styles.small} />
-              </View>
-            ) : (
-              <View style={styles.toolRow}>
-                <Button label="Add text" icon="plus" variant="secondary" onPress={() => setEditing({ id: null, value: '' })} style={styles.flex} />
-                <Button label="Find text" icon="search" variant="secondary" loading={finding} onPress={() => void findText()} style={styles.flex} />
-              </View>
-            )}
-            {selectedBox && !lines ? (
+            <View style={styles.toolRow}>
+              <Button label="Add text" icon="plus" variant="secondary" onPress={() => setEditing({ value: '' })} style={styles.flex} />
+              {selectedBox ? (
+                <Button
+                  label="Delete"
+                  icon="trash-2"
+                  variant="secondary"
+                  onPress={() => {
+                    commit({ strokes, texts: texts.filter((t) => t.id !== selectedBox.id) })
+                    setSelected(null)
+                  }}
+                  style={styles.flex}
+                />
+              ) : null}
+            </View>
+            {selectedBox ? (
               <>
-                <View style={styles.toolRow}>
-                  <Button label="Edit" icon="edit-2" variant="secondary" onPress={() => setEditing({ id: selectedBox.id, value: selectedBox.text })} style={styles.flex} />
-                  <Button
-                    label="Delete"
-                    icon="trash-2"
-                    variant="secondary"
-                    onPress={() => {
-                      commit({ strokes, texts: texts.filter((t) => t.id !== selectedBox.id) })
-                      setSelected(null)
-                    }}
-                    style={styles.flex}
-                  />
-                </View>
                 <Swatches palette={TEXT_COLORS} value={selectedBox.color} onChange={(c) => patchText(selectedBox.id, { color: c })} />
                 <SliderRow label="Size" value={selectedBox.size} min={0.015} max={0.12} onDone={(v) => patchText(selectedBox.id, { size: v })} />
                 <View style={styles.toolRow}>
@@ -560,14 +490,14 @@ export default function Annotate() {
                   <Switch value={selectedBox.bg} onValueChange={(v) => patchText(selectedBox.id, { bg: v })} trackColor={{ true: colors.bar }} accessibilityLabel="White background" />
                 </View>
               </>
-            ) : !lines ? (
-              <Text style={type.small}>{texts.length > 0 ? 'Tap a text box to change it, drag it to move it, or drag its corner to resize it.' : HINTS.text}</Text>
-            ) : null}
+            ) : (
+              <Text style={type.small}>{texts.length > 0 ? 'Tap a text box to select it, drag it to move it, or drag its corner to resize it.' : HINTS.text}</Text>
+            )}
           </>
         ) : null}
       </View>
 
-      <Sheet visible={editing !== null} title={editing?.id ? 'Edit text' : 'Add text'} onClose={() => setEditing(null)}>
+      <Sheet visible={editing !== null} title="Add text" onClose={() => setEditing(null)}>
         <TextInput
           value={editing?.value ?? ''}
           onChangeText={(v) => setEditing((cur) => (cur ? { ...cur, value: v } : cur))}
@@ -593,7 +523,6 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   iconBtn: { width: hit - 6, height: hit, alignItems: 'center', justifyContent: 'center' },
   done: { minHeight: 40, paddingHorizontal: space.md },
-  small: { minHeight: 40, paddingHorizontal: space.md },
   stage: { flex: 1, marginHorizontal: space.lg, borderRadius: radius.md, backgroundColor: colors.stage, overflow: 'hidden' },
   overlay: { ...StyleSheet.absoluteFill },
   busy: { position: 'absolute', top: space.md, right: space.md, padding: space.sm, borderRadius: radius.pill, backgroundColor: colors.veilStrong },
@@ -612,7 +541,6 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   frame: { position: 'absolute', borderWidth: 1.5, borderColor: 'rgba(29,78,137,0.55)', borderStyle: 'dashed', borderRadius: 4 },
   grip: { position: 'absolute', right: -12, bottom: -12, width: 24, height: 24, borderRadius: 12, backgroundColor: colors.white, borderWidth: 3, borderColor: colors.bar },
   frameOn: { borderWidth: 2, borderStyle: 'solid', borderColor: colors.bar, backgroundColor: 'rgba(29,78,137,0.08)' },
-  line: { position: 'absolute', borderWidth: 1.5, borderColor: colors.bar, backgroundColor: 'rgba(29,78,137,0.14)', borderRadius: 3 },
   input: {
     minHeight: 110,
     maxHeight: 220,

@@ -5,7 +5,7 @@ import { Platform, StyleSheet, View, type ColorValue } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Seal } from '@/components/Seal'
 import { startScan } from '@/pipeline/useScanFlow'
-import { type Theme, fonts, useStyles, useTheme } from '@/theme'
+import { fonts, useStyles, useTheme } from '@/theme'
 import { usePendingRows } from '@/upload/usePending'
 
 type IconName = ComponentProps<typeof Feather>['name']

@@ -22,10 +22,10 @@ EAS builds: `eas build --profile development --platform all`.
 
 ## Structure
 
-- `app/` screens (expo-router): login, tabs (Home, My Scans, Documents, Profile), edit, crop, review, text, folder
+- `app/` screens (expo-router): login, tabs (Home, My Scans, Documents, Profile), edit, crop, review, ocr, folder
 - `src/api/` HTTP client with JWT and `X-Refreshed-Token` handling, endpoints, queries
 - `src/imaging/` Skia pipeline: perspective crop, filters, shadow removal, brightness and contrast, rotation, edge detection
-- `src/ocr/` ML Kit recognition (Latin and Devanagari) and paragraph structuring
+- `src/ocr/` ML Kit recognition (Latin and Devanagari) and paragraph structuring; `app/ocr.tsx` is the read-only text viewer
 - `src/pipeline/` import (camera, gallery, PDF) and page preparation
 - `src/upload/` local queue (SQLite), multipart upload with progress, retry, cleanup
 - `tests/` unit tests for geometry, edge detection and text structuring (`npm test`)
@@ -36,7 +36,8 @@ The edit screen has a scrolling tool row and a bottom bar.
 
 - Retake, Crop, Rotate, Filters, Adjust and Delete work on the current page.
 - A magnified circle follows your finger whenever you drag a crop corner or paint on the page (markup, magic eraser, cleanup), so you can see the exact spot under it.
-- Edit text adds, moves, recolours and resizes text boxes. Find text reads the page, lets you tap a printed line, erases it and puts the same words in an editable box.
+- Add text puts a text box on any page. Drag it to move it, drag its corner to resize it, and change its colour, size and white background. Delete removes it. Text you have added cannot be re-worded; delete it and add it again.
+- OCR reads the current page (or all pages) on the device and shows the text so it can be copied or shared. The same read-only screen opens from Review (View scanned text) and from a saved document's menu. Recognition does not run in the web build.
 - Magic eraser fills painted areas with the surrounding paper colour. Cleanup wipes painted areas to white.
 - Markup draws with a pen or highlighter. Every brush screen has undo and Done; Cancel discards.
 - Resize places all pages on A3, A4, A5, US letter or US legal paper (portrait or landscape) with white margins, or keeps the scan size (Auto fit). Pinch with two fingers on the paper, or drag its handles, to set a custom shape.

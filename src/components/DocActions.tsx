@@ -22,7 +22,7 @@ export function DocActions({ doc, onClose }: { doc: Doc | null; onClose: () => v
   const actions: ActionItem[] = [
     { id: 'preview', label: 'Preview PDF', icon: 'eye' },
     { id: 'share', label: 'Share or save PDF', icon: 'share-2' },
-    { id: 'text', label: 'View and edit text', icon: 'type', hidden: !scan },
+    { id: 'text', label: 'View scanned text', icon: 'type', hidden: !scan },
     { id: 'rename', label: 'Rename', icon: 'edit-2' },
     { id: 'delete', label: 'Delete', icon: 'trash-2', danger: true },
   ]
@@ -44,7 +44,7 @@ export function DocActions({ doc, onClose }: { doc: Doc | null; onClose: () => v
         setBusy(true)
         await sharePdf(await downloadDocument(doc), doc.name)
       } else if (id === 'text') {
-        router.push({ pathname: '/text', params: { docId: doc.id } })
+        router.push({ pathname: '/ocr', params: { docId: doc.id } })
       } else if (id === 'rename') {
         setName(doc.name)
         setRenaming(true)

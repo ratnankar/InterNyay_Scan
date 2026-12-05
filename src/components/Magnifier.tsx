@@ -34,11 +34,6 @@ export function Magnifier({ uri, shown, focus, diameter, magnification, box }: P
   )
 }
 
-export function FocusRing({ point, size = 26 }: { point: Point; size?: number }) {
-  const styles = useStyles(makeStyles)
-  return <View pointerEvents="none" style={[styles.ring, { width: size, height: size, borderRadius: size / 2, left: point.x - size / 2, top: point.y - size / 2 }]} />
-}
-
 const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   lens: {
     position: 'absolute',
@@ -51,5 +46,4 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   image: { position: 'absolute' },
   armH: { position: 'absolute', top: '50%', height: 1.5, marginTop: -0.75, backgroundColor: colors.seal },
   armV: { position: 'absolute', left: '50%', width: 1.5, marginLeft: -0.75, backgroundColor: colors.seal },
-  ring: { position: 'absolute', borderWidth: 2, borderColor: colors.bar, backgroundColor: 'rgba(29,78,137,0.12)' },
 })

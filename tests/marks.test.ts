@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { customId, fitCanvas, isCustom, pageSizeRatio } from '@/imaging/pageSizes'
-import { orientedSize, replaceLine, simplifyPoints, textBounds, turnPoint, turnStrokes, turnTexts, type Stroke, type TextBox } from '@/imaging/marks'
+import { orientedSize, simplifyPoints, textBounds, turnPoint, turnStrokes, turnTexts, type Stroke, type TextBox } from '@/imaging/marks'
 
 describe('page sizes', () => {
   it('keeps the scan size for auto fit', () => {
@@ -74,18 +74,5 @@ describe('simplifyPoints', () => {
     expect(out.slice(0, 2)).toEqual([0, 0])
     expect(out.slice(-2)).toEqual([1, 0])
     expect(out.length).toBeLessThan(12)
-  })
-})
-
-describe('replaceLine', () => {
-  it('builds an erase band that covers the line and a text box centred on it', () => {
-    const { erase, box } = replaceLine({ text: 'Hello', x: 100, y: 200, w: 400, h: 40 }, 1000, 1400, 1000, 1400, 'id1')
-    expect(erase.kind).toBe('magic')
-    expect(erase.points[1]).toBeCloseTo(220 / 1400, 6)
-    expect(erase.points[0]).toBeLessThan(erase.points[2])
-    expect(box.cx).toBeCloseTo(0.3, 6)
-    expect(box.cy).toBeCloseTo(220 / 1400, 6)
-    expect(box.text).toBe('Hello')
-    expect(box.size).toBeGreaterThan(0)
   })
 })

@@ -33,7 +33,6 @@ type DraftState = {
   category: string
   ocrEnabled: boolean
   text: string
-  textEdited: boolean
   prepared: Prepared | null
   addPages: (pages: EditPage[]) => void
   replacePage: (id: string, page: EditPage) => void
@@ -47,7 +46,7 @@ type DraftState = {
   setName: (name: string) => void
   setCategory: (category: string) => void
   setOcrEnabled: (value: boolean) => void
-  setText: (text: string, edited: boolean) => void
+  setText: (text: string) => void
   setPrepared: (prepared: Prepared | null) => void
   reset: () => void
 }
@@ -64,7 +63,6 @@ function fresh() {
     category: 'Other',
     ocrEnabled: true,
     text: '',
-    textEdited: false,
     prepared: null as Prepared | null,
   }
 }
@@ -142,7 +140,7 @@ export const useDraft = create<DraftState>((set, get) => ({
   setName: (name) => set({ name }),
   setCategory: (category) => set({ category }),
   setOcrEnabled: (value) => set({ ocrEnabled: value, prepared: null }),
-  setText: (text, edited) => set({ text, textEdited: edited }),
+  setText: (text) => set({ text }),
   setPrepared: (prepared) => set({ prepared }),
   reset: () => {
     const { sessionId } = get()

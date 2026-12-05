@@ -5,10 +5,6 @@ import { useUploadProgress } from './progress'
 
 const active = new Set<string>()
 
-export function isUploading(id: string): boolean {
-  return active.has(id)
-}
-
 export async function runUpload(id: string): Promise<Doc> {
   if (active.has(id)) throw new Error('This scan is already uploading.')
   active.add(id)

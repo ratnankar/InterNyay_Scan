@@ -8,7 +8,7 @@ import { DocRow } from '@/components/DocRow'
 import { Chip, EmptyState, ListLabel, Screen, SearchBar, SkeletonRows } from '@/components/ui'
 import { byNewest, matchesDoc, searchPlaceholder, type SearchIn } from '@/utils/docSearch'
 import { PAGE_SIZE, usePaged } from '@/utils/usePaged'
-import { type Theme, space, useStyles, useTheme } from '@/theme'
+import { space, useStyles, useTheme } from '@/theme'
 
 export default function Documents() {
   const { colors, type } = useTheme()

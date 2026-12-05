@@ -61,7 +61,7 @@ export default function Review() {
         setStage,
       )
       useDraft.getState().setPrepared(result)
-      useDraft.getState().setText(joinPageText(result.ocr), false)
+      useDraft.getState().setText(joinPageText(result.ocr))
     } catch (e) {
       setPrepError(e instanceof Error ? e.message : 'The pages could not be processed.')
     } finally {
@@ -253,7 +253,7 @@ export default function Review() {
               </View>
             ) : null}
             {prepared && draft.ocrEnabled && !locked ? (
-              <Button label="View and edit text" icon="type" variant="secondary" onPress={() => router.push('/text')} />
+              <Button label="View scanned text" icon="file-text" variant="secondary" onPress={() => router.push({ pathname: '/ocr', params: { source: 'draft' } })} />
             ) : null}
           </Card>
 

@@ -7,7 +7,7 @@ import { DocActions } from '@/components/DocActions'
 import { DocRow } from '@/components/DocRow'
 import { Button, EmptyState, Header, Screen, SkeletonRows } from '@/components/ui'
 import { startScan } from '@/pipeline/useScanFlow'
-import { type Theme, space, useStyles } from '@/theme'
+import { space, useStyles } from '@/theme'
 
 export default function Folder() {
   const styles = useStyles(makeStyles)

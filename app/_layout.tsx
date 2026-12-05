@@ -8,6 +8,7 @@ import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
 import { useEffect } from 'react'
 import { queryClient } from '@/api/queryClient'
+import { clearPreviewMemo } from '@/imaging/usePreview'
 import { useDraft } from '@/store/draft'
 import { useSession } from '@/store/session'
 import { useSettings } from '@/store/settings'
@@ -44,6 +45,7 @@ export default function RootLayout() {
     if (status === 'signedOut') {
       queryClient.clear()
       useDraft.getState().reset()
+      clearPreviewMemo()
     }
   }, [status])
 
@@ -69,7 +71,7 @@ export default function RootLayout() {
           <Stack.Screen name="annotate" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
           <Stack.Screen name="resize" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
           <Stack.Screen name="review" options={{ gestureEnabled: false }} />
-          <Stack.Screen name="text" />
+          <Stack.Screen name="ocr" />
           <Stack.Screen name="pdf" />
           <Stack.Screen name="folder" />
         </Stack.Protected>

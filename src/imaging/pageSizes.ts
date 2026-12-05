@@ -43,11 +43,6 @@ export function pageSizeRatio(id: PageSizeId): number | null {
   return PAGE_SIZES.find((p) => p.id === id)?.ratio ?? null
 }
 
-export function pageSizeLabel(id: PageSizeId): string {
-  if (isCustom(id)) return 'Custom'
-  return PAGE_SIZES.find((p) => p.id === id)?.label ?? 'Auto fit'
-}
-
 // Smallest canvas with the given aspect ratio that contains the content at its own size.
 export function fitCanvas(contentW: number, contentH: number, ratio: number | null): { width: number; height: number } {
   if (ratio === null || !(ratio > 0)) return { width: contentW, height: contentH }

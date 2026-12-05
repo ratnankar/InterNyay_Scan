@@ -187,11 +187,6 @@ export async function discardPending(id: string): Promise<void> {
   await db.runAsync('DELETE FROM scans WHERE id = ?', id)
 }
 
-export async function forgetUploaded(id: string): Promise<void> {
-  const db = await getDb()
-  await db.runAsync("DELETE FROM scans WHERE id = ? AND status = 'UPLOADED'", id)
-}
-
 export async function startupCleanup(): Promise<void> {
   const db = await getDb()
   await db.runAsync("UPDATE scans SET status = 'FAILED', error = 'The upload was interrupted.' WHERE status = 'UPLOADING'")

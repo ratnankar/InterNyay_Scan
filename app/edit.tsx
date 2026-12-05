@@ -253,7 +253,8 @@ export default function Edit() {
         <Tool icon={{ set: 'feather', name: 'refresh-ccw' }} label="Retake" onPress={() => void retake()} />
         <Tool icon={{ set: 'feather', name: 'crop' }} label="Crop" onPress={crop} />
         <Tool icon={{ set: 'feather', name: 'rotate-cw' }} label="Rotate" onPress={() => rotatePage(page.id)} />
-        <Tool icon={{ set: 'feather', name: 'type' }} label="Edit text" onPress={() => annotate('text')} />
+        <Tool icon={{ set: 'feather', name: 'type' }} label="Add text" onPress={() => annotate('text')} />
+        <Tool icon={{ set: 'feather', name: 'file-text' }} label="OCR" onPress={() => router.push({ pathname: '/ocr', params: { id: page.id } })} />
         <Tool icon={{ set: 'feather', name: 'droplet' }} label="Filters" active={panel === 'filters'} onPress={() => toggle('filters')} />
         <Tool icon={{ set: 'community', name: 'auto-fix' }} label="Magic eraser" onPress={() => annotate('magic')} />
         <Tool icon={{ set: 'feather', name: 'sliders' }} label="Adjust" active={panel === 'adjust'} onPress={() => toggle('adjust')} />

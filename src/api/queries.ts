@@ -1,6 +1,5 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { casesApi, clientsApi, documentsApi } from './endpoints'
-import type { ScanFilters } from './types'
 
 export function useClients(search: string, enabled = true) {
   return useQuery({
@@ -28,15 +27,6 @@ export function useFolderDocuments(kind: 'case' | 'client', id: number) {
   return useQuery({
     queryKey: ['documents', kind, id],
     queryFn: () => (kind === 'case' ? documentsApi.forCase(id) : documentsApi.forClient(id)),
-  })
-}
-
-export function useScans(filters: ScanFilters) {
-  return useInfiniteQuery({
-    queryKey: ['scans', filters],
-    queryFn: ({ pageParam }) => documentsApi.scans(filters, pageParam),
-    initialPageParam: 0,
-    getNextPageParam: (last) => (last.last ? undefined : last.number + 1),
   })
 }
 

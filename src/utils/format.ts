@@ -26,12 +26,6 @@ export function formatDateTime(iso?: string | null): string {
   return `${formatDate(iso)}, ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
 export function safeFileName(name: string): string {
   const cleaned = name.replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim()
   return cleaned.length > 0 ? cleaned.slice(0, 120) : 'document'

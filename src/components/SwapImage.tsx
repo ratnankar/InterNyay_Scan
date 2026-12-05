@@ -38,6 +38,10 @@ export function SwapImage({ uri, tag = null, style, onShown }: Props) {
   const settle = (index: Index) => {
     const cur = latest.current
     if (cur.incoming !== index) return
+    // The new image is now on screen, so drop the old one. Leaving it mounted behind the
+    // front image let it show through wherever the new page doesn't cover the stage
+    // (different aspect ratio after rotate/crop/page change, letterboxing, etc.).
+    setSlots((s) => (index === 0 ? [s[0], null] : [null, s[1]]))
     setFront(index)
     setIncoming(null)
     cur.onShown?.(cur.slots[index]?.tag ?? null)

@@ -47,5 +47,4 @@ export const documentsApi = {
   rename: (id: string, name: string) => request<Doc>('PUT', `/documents/${id}/name`, { body: { name } }),
   remove: (id: string) => request<void>('DELETE', `/documents/${id}`),
   getText: (id: string) => request<{ text: string }>('GET', `/documents/${id}/text`),
-  putText: (id: string, text: string) => request<Doc>('PUT', `/documents/${id}/text`, { body: { text } }),
 }

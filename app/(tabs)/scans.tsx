@@ -1,4 +1,3 @@
-import { Feather } from '@expo/vector-icons'
 import { useMemo, useState } from 'react'
 import { ActivityIndicator, Alert, FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useNameLookups } from '@/api/lookups'
@@ -49,7 +48,7 @@ export default function MyScans() {
 
   const dates = rangeDates(range)
   const documents = useAllDocuments()
-  const { rows, waiting, refetch: refetchPending } = usePendingRows()
+  const { waiting, refetch: refetchPending } = usePendingRows()
   const { describe, clientNames, caseTitles } = useNameLookups()
   const progress = useUploadProgress((s) => s.byId)
 
@@ -242,5 +241,4 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   error: { fontSize: 13, color: colors.seal },
   more: { paddingVertical: space.lg },
   listTitle: { marginTop: space.sm, marginBottom: space.sm },
-  centered: { textAlign: 'center', paddingVertical: space.xl },
 })

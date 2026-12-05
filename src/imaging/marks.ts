@@ -1,4 +1,3 @@
-import type { OcrLine } from '@/ocr/types'
 import { isFullQuad, quadSize, type Quad } from './geometry'
 
 // Everything here lives in "oriented content space": the page after crop, rotation and
@@ -101,39 +100,4 @@ export function simplifyPoints(points: number[], minDistance: number): number[] 
   }
   out.push(points[points.length - 2], points[points.length - 1])
   return out
-}
-
-// Turns an OCR line (pixels of the rendered page) into an erase stroke plus a text box that
-// replaces it, both in oriented content space.
-export function replaceLine(
-  line: OcrLine,
-  imageW: number,
-  imageH: number,
-  contentW: number,
-  contentH: number,
-  id: string,
-): { erase: Stroke; box: TextBox } {
-  const short = shortEdge(contentW, contentH)
-  const pad = line.h * 0.18
-  const bandH = line.h + pad * 2
-  const x0 = (line.x - pad) / imageW
-  const x1 = (line.x + line.w + pad) / imageW
-  const yc = (line.y + line.h / 2) / imageH
-  const width = (bandH / imageH) * (contentH / short)
-  const inset = bandH / 2 / imageW
-  const left = Math.min(x0 + inset, (x0 + x1) / 2)
-  const right = Math.max(x1 - inset, (x0 + x1) / 2)
-  const erase: Stroke = { kind: 'magic', color: '#FFFFFF', width, points: [clamp01(left), clamp01(yc), clamp01(right), clamp01(yc)] }
-  const box: TextBox = {
-    id,
-    text: line.text,
-    cx: clamp01((line.x + line.w / 2) / imageW),
-    cy: clamp01(yc),
-    size: ((line.h * 0.82) / imageH) * (contentH / short),
-    w: ((line.w * 1.04) / imageW) * (contentW / short),
-    color: '#000000',
-    bg: false,
-    rot: 0,
-  }
-  return { erase, box }
 }
