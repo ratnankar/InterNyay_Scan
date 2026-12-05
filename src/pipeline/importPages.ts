@@ -79,7 +79,6 @@ function removeScannerTemp(uri: string) {
   }
 }
 
-// Fallback when the native scanner module fails: the phone's camera plus the app's own edge detection.
 async function captureWithCamera(sessionId: string): Promise<EditPage[]> {
   const permission = await ImagePicker.requestCameraPermissionsAsync()
   if (!permission.granted) throw new Error('Allow camera access for InterNyay Scan in your phone settings to scan documents.')
@@ -90,6 +89,24 @@ async function captureWithCamera(sessionId: string): Promise<EditPage[]> {
     pages.push(await normalize(asset.uri, sessionId, true))
   }
   return pages
+}
+
+export type CropRect = { originX: number; originY: number; width: number; height: number }
+
+export async function pageFromPhoto(uri: string, sessionId: string, crop: CropRect | null): Promise<EditPage> {
+  if (!crop) {
+    const page = await normalize(uri, sessionId, true)
+    removeScannerTemp(uri)
+    return page
+  }
+  const cropped = await ImageManipulator.manipulateAsync(toFileUri(uri), [{ crop }], {
+    compress: 1,
+    format: ImageManipulator.SaveFormat.JPEG,
+  })
+  const page = await normalize(cropped.uri, sessionId, false)
+  removeScannerTemp(cropped.uri)
+  removeScannerTemp(uri)
+  return page
 }
 
 export async function scanWithCamera(sessionId: string, max: number): Promise<EditPage[]> {

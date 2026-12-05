@@ -56,6 +56,14 @@
         }
       ],
       [
+        "expo-camera",
+        {
+          "cameraPermission": "InterNyay Scan uses the camera to scan your legal documents.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "InterNyay Scan reads photos you choose to import as documents.",

@@ -40,9 +40,13 @@ The edit screen has a scrolling tool row and a bottom bar.
 - Magic eraser fills painted areas with the surrounding paper colour. Cleanup wipes painted areas to white.
 - Markup draws with a pen or highlighter. Every brush screen has undo and Done; Cancel discards.
 - Resize places all pages on A3, A4, A5, US letter or US legal paper (portrait or landscape) with white margins, or keeps the scan size (Auto fit). Pinch with two fingers on the paper, or drag its handles, to set a custom shape.
-- Keep scanning adds pages. Share builds a PDF and opens the share sheet. Save PDF goes to the Save to InterNyay screen; the arrow offers save to phone, share and preview.
+- Keep scanning opens the camera directly. Share builds a PDF and opens the share sheet. Save PDF goes to the Save to InterNyay screen; the arrow offers save to phone, share and preview.
 
 Strokes and text are stored per page in normalized coordinates (`src/imaging/marks.ts`) and drawn after crop, rotation and brightness/contrast, so they survive rotation but are cleared when a page is re-cropped. The web build shows a notice instead of the editors.
+
+## Camera
+
+`app/camera.tsx` is the in-app camera used by every camera scan. Document mode captures a page and finds its edges automatically. ID card mode shows a card-shaped frame, crops each shot to it and alternates between the front and the back. The light button turns the torch on, Add photo imports from the gallery without leaving the camera, and Done returns to the page editor with everything captured. Retake still uses the platform scanner.
 
 ## Appearance
 
@@ -52,7 +56,7 @@ Profile > Appearance offers System, Light and Dark. System follows the phone's d
 
 1. Pages are rendered at the chosen PDF quality and recognised on the device.
 2. The scan is queued locally under an upload id, then posted to `POST /api/documents/scan`.
-3. The backend builds the searchable PDF and creates one document record linked to the case and its client.
+3. The backend builds the searchable PDF and creates one document record. A client or case is optional; when chosen, the document is linked to them.
 4. On success the local files are deleted. On failure the scan stays in My Scans for retry; the upload id makes retries idempotent.
 
 ## Notes

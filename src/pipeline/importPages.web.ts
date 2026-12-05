@@ -9,6 +9,10 @@ export function draftsRoot(): Directory {
 export function draftDir(_sessionId: string): Directory {
   throw new Error(UNSUPPORTED)
 }
+export type CropRect = { originX: number; originY: number; width: number; height: number }
+export async function pageFromPhoto(_uri: string, _s: string, _crop: CropRect | null): Promise<EditPage> {
+  throw new Error(UNSUPPORTED)
+}
 export async function scanWithCamera(_s: string, _max: number): Promise<EditPage[]> {
   throw new Error(UNSUPPORTED)
 }

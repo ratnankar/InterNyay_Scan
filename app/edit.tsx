@@ -4,6 +4,7 @@ import { router } from 'expo-router'
 import { useEffect, useState, type ComponentProps } from 'react'
 import { ActivityIndicator, Alert, FlatList, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import { ActionSheet, type ActionItem } from '@/components/Sheet'
+import { SwapImage } from '@/components/SwapImage'
 import { Button, Chip, Header, Screen } from '@/components/ui'
 import { FILTERS } from '@/imaging/filters'
 import { usePreview } from '@/imaging/usePreview'
@@ -11,7 +12,6 @@ import { exportDraftPdf } from '@/pdf/exportDraft'
 import { previewPdf, sharePdf } from '@/pdf/localPdf'
 import { scanWithCamera } from '@/pipeline/importPages'
 import type { EditPage } from '@/pipeline/types'
-import { collectPages } from '@/pipeline/useScanFlow'
 import { useDraft } from '@/store/draft'
 import { useSettings } from '@/store/settings'
 import { type Theme, fonts, hit, radius, space, useStyles, useTheme } from '@/theme'
@@ -27,12 +27,6 @@ const SAVE_ACTIONS: ActionItem[] = [
   { id: 'phone', label: 'Save PDF to this phone', icon: 'download' },
   { id: 'share', label: 'Share PDF', icon: 'share-2' },
   { id: 'preview', label: 'Preview PDF', icon: 'eye' },
-]
-
-const ADD_ACTIONS: ActionItem[] = [
-  { id: 'camera', label: 'Scan with camera', icon: 'camera' },
-  { id: 'gallery', label: 'Import photos', icon: 'image' },
-  { id: 'pdf', label: 'Import a PDF', icon: 'file' },
 ]
 
 function Thumb({ page, index, selected, onPress }: { page: EditPage; index: number; selected: boolean; onPress: () => void }) {
@@ -77,7 +71,7 @@ export default function Edit() {
   const pages = useDraft((s) => s.pages)
   const selectedId = useDraft((s) => s.selectedId)
   const sessionId = useDraft((s) => s.sessionId)
-  const { select, updatePage, applyToAll, rotatePage, removePage, movePage, replacePage, addPages, reset } = useDraft.getState()
+  const { select, updatePage, applyToAll, rotatePage, removePage, movePage, replacePage, reset } = useDraft.getState()
   const quality = useSettings((s) => s.quality)
   const name = useDraft((s) => s.name)
 
@@ -86,7 +80,6 @@ export default function Edit() {
   const preview = usePreview(page, 1400, 60)
   const [panel, setPanel] = useState<Panel>('filters')
   const [applyAll, setApplyAll] = useState(false)
-  const [addOpen, setAddOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [saveOpen, setSaveOpen] = useState(false)
   const [sliding, setSliding] = useState<{ b: number; c: number } | null>(null)
@@ -141,16 +134,6 @@ export default function Edit() {
     }
   }
 
-  const add = async (source: string) => {
-    setBusy(true)
-    const added = await collectPages(source === 'gallery' ? 'gallery' : source === 'pdf' ? 'pdf' : 'camera')
-    setBusy(false)
-    if (added.length > 0) {
-      addPages(added)
-      select(added[0].id)
-    }
-  }
-
   const hasMarks = page.strokes.length > 0 || page.texts.length > 0
 
   const crop = () => {
@@ -195,7 +178,7 @@ export default function Edit() {
       <Header title={`Page ${index + 1} of ${pages.length}`} onBack={discard} />
 
       <View style={styles.stage}>
-        {preview.uri ? <Image source={{ uri: preview.uri }} style={styles.preview} resizeMode="contain" /> : null}
+        <SwapImage uri={preview.uri} tag={preview.rev} />
         {preview.busy || busy ? (
           <View style={styles.busy}>
             <ActivityIndicator color={colors.bar} />
@@ -301,7 +284,10 @@ export default function Edit() {
 
       <View style={styles.bottom}>
         <Pressable
-          onPress={() => setAddOpen(true)}
+          onPress={() => {
+            tap()
+            router.push('/camera')
+          }}
           accessibilityRole="button"
           accessibilityLabel="Keep scanning"
           style={({ pressed }) => [styles.keep, pressed && styles.toolPressed]}
@@ -342,14 +328,12 @@ export default function Edit() {
       </View>
 
       <ActionSheet visible={saveOpen} title="Save or share" actions={SAVE_ACTIONS} onSelect={saveAction} onClose={() => setSaveOpen(false)} />
-      <ActionSheet visible={addOpen} title="Add pages" actions={ADD_ACTIONS} onSelect={(id) => void add(id)} onClose={() => setAddOpen(false)} />
     </Screen>
   )
 }
 
 const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   stage: { flex: 1, marginHorizontal: space.lg, borderRadius: radius.md, backgroundColor: colors.stage, overflow: 'hidden' },
-  preview: { flex: 1 },
   busy: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.veil },
   previewError: { position: 'absolute', alignSelf: 'center', top: '45%' },
   filterScroll: { flexGrow: 0, flexShrink: 0 },

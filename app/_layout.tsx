@@ -64,6 +64,7 @@ export default function RootLayout() {
         <Stack.Protected guard={status === 'signedIn'}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="edit" options={{ gestureEnabled: false }} />
+          <Stack.Screen name="camera" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
           <Stack.Screen name="crop" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
           <Stack.Screen name="annotate" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
           <Stack.Screen name="resize" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />

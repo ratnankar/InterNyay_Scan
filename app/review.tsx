@@ -11,7 +11,7 @@ import { joinPageText, prepareDraft, type PrepareProgress } from '@/pipeline/pre
 import { startScan } from '@/pipeline/useScanFlow'
 import { preparedKey, useDraft } from '@/store/draft'
 import { useSettings } from '@/store/settings'
-import { type Theme, fonts, space, useStyles, useTheme } from '@/theme'
+import { type Theme, space, useStyles, useTheme } from '@/theme'
 import { enqueue } from '@/upload/pending'
 import { useUploadProgress } from '@/upload/progress'
 import { runUpload } from '@/upload/run'
@@ -32,7 +32,6 @@ export default function Review() {
   const [sheet, setSheet] = useState<SheetName>(null)
   const [pickSearch, setPickSearch] = useState('')
   const [nameError, setNameError] = useState<string | null>(null)
-  const [targetError, setTargetError] = useState<string | null>(null)
   const scroller = useRef<ScrollInstance>(null)
   const [queuedId, setQueuedId] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
@@ -108,14 +107,10 @@ export default function Review() {
 
   const submit = async () => {
     setNameError(null)
-    setTargetError(null)
     setUploadError(null)
-    const noName = draft.name.trim().length === 0
-    const noTarget = target.clientId === null && target.caseId === null
-    if (noName || noTarget) {
+    if (draft.name.trim().length === 0) {
       warn()
-      if (noName) setNameError('Enter a document name.')
-      if (noTarget) setTargetError('Choose a client or a case so this document is filed correctly.')
+      setNameError('Enter a document name.')
       scroller.current?.scrollTo({ y: 0, animated: true })
       return
     }
@@ -221,7 +216,8 @@ export default function Review() {
           />
 
           <Text style={[type.heading, styles.sectionTop]}>Where to file it</Text>
-          <Card style={[styles.group, targetError ? styles.groupError : null]}>
+          <Text style={[type.small, styles.filingHint]}>Optional. Without a client or case, the PDF is saved to your documents.</Text>
+          <Card style={styles.group}>
             <Row icon="tag" title="Category" subtitle={draft.category} onPress={locked ? undefined : () => setSheet('category')} right={<Feather name="chevron-right" size={20} color={colors.inkFaint} />} />
             <Row
               icon="user"
@@ -238,7 +234,6 @@ export default function Review() {
               right={<Feather name="chevron-right" size={20} color={colors.inkFaint} />}
             />
           </Card>
-          {targetError ? <Text style={styles.targetError} accessibilityRole="alert">{targetError}</Text> : null}
 
           <Text style={[type.heading, styles.sectionTop]}>Searchable text</Text>
           <Card style={styles.group}>
@@ -316,7 +311,6 @@ export default function Review() {
         subtitleOf={(c) => c.email ?? undefined}
         selectedKey={target.clientId !== null ? String(target.clientId) : null}
         onPick={(c) => {
-          setTargetError(null)
           if (target.caseId !== null && target.clientId !== c.id) draft.setTarget({ clientId: c.id, clientName: c.name, caseId: null, caseTitle: null })
           else draft.setTarget({ clientId: c.id, clientName: c.name })
         }}
@@ -334,7 +328,6 @@ export default function Review() {
         subtitleOf={(c) => [c.caseNo, c.clientName].filter(Boolean).join('  ·  ') || undefined}
         selectedKey={target.caseId !== null ? String(target.caseId) : null}
         onPick={(c) => {
-          setTargetError(null)
           draft.setTarget({
             caseId: c.id,
             caseTitle: c.title || c.caseNo || `Case ${c.id}`,
@@ -359,8 +352,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   gap: { gap: space.sm },
   section: { marginTop: space.sm, marginBottom: space.sm },
   sectionTop: { marginBottom: space.sm },
-  groupError: { borderColor: colors.seal, borderWidth: 1.5 },
-  targetError: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.seal, marginTop: -space.sm, marginBottom: space.lg },
+  filingHint: { marginTop: -space.xs, marginBottom: space.sm },
   hint: { marginTop: space.xs },
   pdfActions: { flexDirection: 'row', gap: space.md, marginTop: space.lg },
   footer: { padding: space.lg, gap: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line, backgroundColor: colors.surface },

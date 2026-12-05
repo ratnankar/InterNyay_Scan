@@ -4,8 +4,9 @@ import { Canvas, Circle, Path, Skia } from '@shopify/react-native-skia'
 import { router, useLocalSearchParams } from 'expo-router'
 import { File } from 'expo-file-system'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, BackHandler, Image, type LayoutChangeEvent, PanResponder, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, BackHandler, type LayoutChangeEvent, PanResponder, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { Magnifier } from '@/components/Magnifier'
+import { SwapImage } from '@/components/SwapImage'
 import { Sheet } from '@/components/Sheet'
 import { Button, Header, Screen } from '@/components/ui'
 import {
@@ -193,6 +194,7 @@ export default function Annotate() {
   const [live, setLive] = useState<number[]>([])
   const [touch, setTouch] = useState<{ x: number; y: number } | null>(null)
   const [box, setBox] = useState({ w: 0, h: 0 })
+  const [shownRev, setShownRev] = useState(-1)
 
   const [tool, setTool] = useState<'pen' | 'highlight'>('pen')
   const [penColor, setPenColor] = useState(PEN_COLORS[1])
@@ -306,8 +308,7 @@ export default function Annotate() {
   if (!page || !working) return <Screen>{null}</Screen>
 
   const dirty = history.length > 0
-  const shown = preview.rev ?? -1
-  const overlay = pending.filter((p) => p.n > shown && strokes.includes(p.stroke))
+  const overlay = pending.filter((p) => p.n > shownRev && strokes.includes(p.stroke))
   const short = shortEdge(rect.w, rect.h)
 
   const undo = () => {
@@ -421,7 +422,7 @@ export default function Annotate() {
       />
 
       <View style={styles.stage} onLayout={onLayout} {...responder.panHandlers}>
-        {preview.uri ? <Image source={{ uri: preview.uri }} style={styles.preview} resizeMode="contain" pointerEvents="none" /> : null}
+        <SwapImage uri={preview.uri} tag={preview.rev} onShown={(t) => setShownRev(t ?? -1)} />
         <Canvas style={styles.overlay} pointerEvents="none">
           {[...overlay.map((o) => o.stroke), ...(live.length >= 2 ? [{ kind, color: brush.color, width: brush.width, points: live } as Stroke] : [])].map((s, i) => {
             const style = liveStyle(s.kind, s.color)
@@ -594,7 +595,6 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   done: { minHeight: 40, paddingHorizontal: space.md },
   small: { minHeight: 40, paddingHorizontal: space.md },
   stage: { flex: 1, marginHorizontal: space.lg, borderRadius: radius.md, backgroundColor: colors.stage, overflow: 'hidden' },
-  preview: { ...StyleSheet.absoluteFill },
   overlay: { ...StyleSheet.absoluteFill },
   busy: { position: 'absolute', top: space.md, right: space.md, padding: space.sm, borderRadius: radius.pill, backgroundColor: colors.veilStrong },
   panel: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm, gap: space.sm },
