@@ -230,11 +230,11 @@ export default function MyScans() {
 }
 
 const makeStyles = ({ colors }: Theme) => StyleSheet.create({
-  content: { paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.xxl * 2 },
+  content: { padding: space.lg, paddingBottom: space.xxl * 2 },
   title: { marginBottom: space.md },
-  chips: { gap: space.sm, paddingVertical: space.sm },
+  chips: { gap: space.sm, paddingVertical: space.md },
   pending: { gap: space.sm, marginBottom: space.md },
-  pendingCard: { gap: space.sm, padding: space.md },
+  pendingCard: { gap: space.md, padding: space.md },
   pendingTop: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start' },
   pendingActions: { flexDirection: 'row', gap: space.sm },
   flex: { flex: 1 },

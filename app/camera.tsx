@@ -23,7 +23,7 @@ type Side = 'front' | 'back'
 
 const WHITE = '#FFFFFF'
 const INK = '#0A1628'
-const GOLD = '#FFFFFF'
+const GOLD = '#D8B856'
 const SHADE = 'rgba(255,255,255,0.16)'
 const FOUND = '#4CD07D'
 const CARD_RATIO = 85.6 / 53.98
@@ -419,7 +419,7 @@ const styles = StyleSheet.create({
   iconBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: SHADE },
   iconBtnOn: { backgroundColor: GOLD },
   preview: { overflow: 'hidden', backgroundColor: '#000000' },
-  guide: { position: 'absolute', pointerEvents: 'none', borderWidth: 1, borderColor: GOLD },
+  guide: { position: 'absolute', pointerEvents: 'none', borderWidth: 1.5, borderColor: GOLD },
   guideLabel: { position: 'absolute', pointerEvents: 'none', left: 0, right: 0, alignItems: 'center' },
   guideText: { fontFamily: fonts.sansSemi, fontSize: 14, color: WHITE, backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: space.md, paddingVertical: space.xs + 2, borderRadius: radius.pill, overflow: 'hidden' },
   hint: { position: 'absolute', pointerEvents: 'none', left: 0, right: 0, bottom: space.md, alignItems: 'center' },
@@ -436,9 +436,9 @@ const styles = StyleSheet.create({
   doneIcon: { backgroundColor: GOLD },
   sideText: { fontFamily: fonts.sansMedium, fontSize: 12, color: WHITE },
   disabled: { opacity: 0.4 },
-  badge: { position: 'absolute', top: -4, right: -4, minWidth: 20, height: 20, borderRadius: 10, backgroundColor: INK, borderWidth: 1, borderColor: GOLD, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  badge: { position: 'absolute', top: -4, right: -4, minWidth: 20, height: 20, borderRadius: 10, backgroundColor: INK, borderWidth: 1.5, borderColor: GOLD, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   badgeText: { fontFamily: fonts.sansSemi, fontSize: 11, color: WHITE },
-  shutter: { width: 64, height: 64, borderRadius: 32, borderWidth: 2, borderColor: WHITE, alignItems: 'center', justifyContent: 'center' },
+  shutter: { width: 74, height: 74, borderRadius: 37, borderWidth: 4, borderColor: WHITE, alignItems: 'center', justifyContent: 'center' },
   shutterPressed: { opacity: 0.7 },
-  shutterInner: { width: 52, height: 52, borderRadius: 26, backgroundColor: WHITE },
+  shutterInner: { width: 56, height: 56, borderRadius: 28, backgroundColor: WHITE },
 })

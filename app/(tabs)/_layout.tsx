@@ -33,17 +33,15 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.ink,
+        tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.inkFaint,
-        tabBarShowLabel: false,
+        tabBarLabelStyle: { fontFamily: fonts.sansMedium, fontSize: 11 },
         tabBarStyle: {
           backgroundColor: colors.surface,
           borderTopColor: colors.line,
-          height: 52 + bottom,
+          height: 56 + bottom,
           paddingBottom: bottom,
           paddingTop: 6,
-          borderTopWidth: StyleSheet.hairlineWidth,
-          elevation: 0,
         },
         tabBarBadgeStyle: { backgroundColor: colors.ochre, color: colors.onOchre, fontFamily: fonts.sansSemi, fontSize: 11 },
       }}
@@ -64,7 +62,7 @@ export default function TabsLayout() {
           title: 'Scan',
           tabBarButton: () => (
             <View style={styles.slot}>
-              <Seal size={48} label="Scan document" onPress={() => void startScan()} />
+              <Seal size={62} label="Scan document" onPress={() => void startScan()} />
             </View>
           ),
         }}
@@ -76,5 +74,5 @@ export default function TabsLayout() {
 }
 
 const makeStyles = () => StyleSheet.create({
-  slot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  slot: { flex: 1, alignItems: 'center', justifyContent: 'flex-start', marginTop: -22 },
 })

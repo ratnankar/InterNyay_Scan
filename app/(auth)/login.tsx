@@ -12,7 +12,7 @@ import type { InputInstance } from '@/utils/refs'
 import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
 
 export default function Login() {
-  const { colors, type, dark } = useTheme()
+  const { colors, type } = useTheme()
   const styles = useStyles(makeStyles)
   const signIn = useSession((s) => s.signIn)
   const signInWithGoogle = useSession((s) => s.signInWithGoogle)
@@ -61,17 +61,17 @@ export default function Login() {
 
   return (
     <Screen edges={['top', 'bottom']} style={styles.screen}>
-      <StatusBar style={dark ? "light" : "dark"} />
+      <StatusBar style="light" />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.brand}>
             <View style={styles.mark}>
-              <Seal size={44} label="InterNyay Scan" />
+              <Seal size={56} tone="light" label="InterNyay Scan" />
             </View>
             <Text style={[type.display, styles.brandName]} accessibilityRole="header">
               InterNyay Scan
             </Text>
-            <Text style={[type.small, styles.tagline]}>Scan court papers into your clients and cases.</Text>
+            <Text style={[type.body, styles.tagline]}>Scan court papers straight into your clients and cases.</Text>
           </View>
 
           <View style={styles.panel}>
@@ -152,6 +152,7 @@ export default function Login() {
                     {googleBusy ? <ActivityIndicator color={colors.ink} /> : <AntDesign name="google" size={18} color={colors.ink} />}
                     <Text style={styles.googleLabel}>Continue with Google</Text>
                   </Pressable>
+                  <Text style={[type.caption, styles.googleHint]}>Use the Google account with the same email as your InterNyay account.</Text>
                 </>
               ) : null}
             </View>
@@ -163,20 +164,20 @@ export default function Login() {
 }
 
 const makeStyles = ({ colors }: Theme) => StyleSheet.create({
-  screen: { backgroundColor: colors.paper },
+  screen: { backgroundColor: colors.navy },
   flex: { flex: 1 },
   content: { flexGrow: 1, justifyContent: 'center', padding: space.xl, gap: space.xl },
   brand: { gap: space.sm },
   mark: { marginBottom: space.md, alignSelf: 'flex-start' },
-  brandName: { color: colors.ink },
-  tagline: { color: colors.inkSoft },
-  panel: { gap: space.lg },
+  brandName: { color: colors.white },
+  tagline: { color: colors.onBar },
+  panel: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.xl, gap: space.xl },
   segment: { gap: space.sm },
   form: { marginTop: space.xs },
   or: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginVertical: space.lg },
   orLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
   google: {
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.line,
@@ -188,6 +189,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   },
   googleOff: { opacity: 0.5 },
   googlePressed: { opacity: 0.8 },
-  googleLabel: { fontFamily: fonts.sansSemi, fontSize: 14, color: colors.ink },
+  googleLabel: { fontFamily: fonts.sansSemi, fontSize: 15, color: colors.ink },
+  googleHint: { textAlign: 'center', marginTop: space.sm },
   eye: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
 })

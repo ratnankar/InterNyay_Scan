@@ -22,52 +22,66 @@ export type Palette = {
   onOchre: string
   scrim: string
   white: string
+  onBar: string
+  onBarTint: string
+  focus: string
   veil: string
   veilStrong: string
-  primary: string
-  onPrimary: string
+  gold: string
+  goldBtn: string
+  goldDeep: string
+  goldSoft: string
+  onGold: string
+  hero: string
 }
 
 export const lightPalette: Palette = {
-  paper: '#FFFFFF',
+  paper: '#F4F7FB',
   surface: '#FFFFFF',
   ink: '#0A1628',
-  inkSoft: '#4A5465',
-  inkFaint: '#6B7585',
-  line: '#ECEEF2',
+  inkSoft: '#3D4859',
+  inkFaint: '#566176',
+  line: '#DDE4EE',
   bar: '#16386F',
   barDeep: '#0D2347',
-  barTint: '#F3F5F8',
+  barTint: '#E4EAF5',
   accent: '#16386F',
   navy: '#0A1628',
-  stage: '#EEF1F5',
+  stage: '#E8EDF5',
   seal: '#A32D2D',
-  sealTint: '#FDF1F1',
+  sealTint: '#FBEAEA',
   onSeal: '#FFFFFF',
   ok: '#0F6E56',
-  okTint: '#EAF5F1',
+  okTint: '#E1F1EC',
   onOk: '#FFFFFF',
   ochre: '#8A5A0A',
-  ochreTint: '#FBF3E1',
+  ochreTint: '#FBEFD5',
   onOchre: '#FFFFFF',
   scrim: 'rgba(10,22,40,0.55)',
   white: '#FFFFFF',
+  onBar: 'rgba(255,255,255,0.78)',
+  onBarTint: 'rgba(255,255,255,0.14)',
+  focus: '#C9A84C',
   veil: 'rgba(244,247,251,0.45)',
   veilStrong: 'rgba(255,255,255,0.8)',
-  primary: '#0F1B33',
-  onPrimary: '#FFFFFF',
+  gold: '#C9A84C',
+  goldBtn: '#D8B856',
+  goldDeep: '#8A6D1A',
+  goldSoft: '#FDF6E3',
+  onGold: '#0A1628',
+  hero: '#0D2347',
 }
 
 export const darkPalette: Palette = {
-  paper: '#0D1220',
-  surface: '#0D1220',
+  paper: '#0D1422',
+  surface: '#151E30',
   ink: '#E7ECF4',
   inkSoft: '#A8B3C4',
   inkFaint: '#8592A6',
-  line: '#1F2A40',
+  line: '#25314A',
   bar: '#4874C4',
   barDeep: '#B5CCF3',
-  barTint: '#161F33',
+  barTint: '#1E2B47',
   accent: '#8DB1F2',
   navy: '#0A1628',
   stage: '#080D17',
@@ -82,8 +96,15 @@ export const darkPalette: Palette = {
   onOchre: '#2B1D05',
   scrim: 'rgba(0,0,0,0.62)',
   white: '#FFFFFF',
+  onBar: 'rgba(255,255,255,0.78)',
+  onBarTint: 'rgba(255,255,255,0.10)',
+  focus: '#D0B058',
   veil: 'rgba(13,20,34,0.55)',
   veilStrong: 'rgba(21,30,48,0.85)',
-  primary: '#E7ECF4',
-  onPrimary: '#0D1220',
+  gold: '#C9A84C',
+  goldBtn: '#D0B058',
+  goldDeep: '#E6CD7A',
+  goldSoft: '#2A2415',
+  onGold: '#0A1628',
+  hero: '#16233B',
 }

@@ -325,7 +325,7 @@ export default function Edit() {
             accessibilityLabel="More save options"
             style={({ pressed }) => [styles.saveMore, pressed && styles.toolPressed]}
           >
-            <Feather name="chevron-up" size={22} color={colors.onPrimary} />
+            <Feather name="chevron-up" size={22} color={colors.onGold} />
           </Pressable>
         </View>
       </View>
@@ -350,16 +350,16 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   applyAll: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   toolScroll: { flexGrow: 0, flexShrink: 0, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   tools: { gap: space.xs, paddingHorizontal: space.sm, paddingVertical: space.sm },
-  tool: { alignItems: 'center', justifyContent: 'center', gap: 2, minWidth: 60, minHeight: hit + 4, borderRadius: radius.md, paddingHorizontal: 6 },
+  tool: { alignItems: 'center', justifyContent: 'center', gap: 4, minWidth: 68, minHeight: hit + 8, borderRadius: radius.md, paddingHorizontal: 6 },
   bottom: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingBottom: space.md, paddingTop: space.xs },
-  keep: { flex: 1, minHeight: 46, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
+  keep: { flex: 1, minHeight: 50, borderRadius: radius.pill, borderWidth: 1.5, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
   keepText: { fontFamily: fonts.sansSemi, fontSize: 15, color: colors.ink },
-  shareBtn: { width: 46, height: 46, borderRadius: 23, borderWidth: 1, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
-  save: { flex: 1.3, minHeight: 46, borderRadius: radius.pill, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' },
-  saveMain: { flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center' },
-  saveText: { fontFamily: fonts.sansSemi, fontSize: 15, color: colors.onPrimary },
-  saveDivider: { width: StyleSheet.hairlineWidth, height: 26, backgroundColor: colors.onPrimary, opacity: 0.4 },
-  saveMore: { width: 44, minHeight: 46, alignItems: 'center', justifyContent: 'center' },
+  shareBtn: { width: 50, height: 50, borderRadius: 25, borderWidth: 1.5, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
+  save: { flex: 1.3, minHeight: 50, borderRadius: radius.pill, backgroundColor: colors.goldBtn, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' },
+  saveMain: { flex: 1, minHeight: 50, alignItems: 'center', justifyContent: 'center' },
+  saveText: { fontFamily: fonts.sansSemi, fontSize: 15, color: colors.onGold },
+  saveDivider: { width: StyleSheet.hairlineWidth, height: 26, backgroundColor: colors.onGold, opacity: 0.4 },
+  saveMore: { width: 46, minHeight: 50, alignItems: 'center', justifyContent: 'center' },
   toolActive: { backgroundColor: colors.barTint },
   toolPressed: { opacity: 0.6 },
   toolLabel: { fontFamily: fonts.sansMedium, fontSize: 11, maxWidth: 76 },

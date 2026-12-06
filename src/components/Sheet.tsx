@@ -157,7 +157,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   },
   grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.line, marginBottom: space.md },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.sm },
-  title: { flex: 1, fontFamily: fonts.sansSemi, fontSize: 17, lineHeight: 22, color: colors.ink },
+  title: { flex: 1, fontFamily: fonts.serif, fontSize: 20, lineHeight: 26, color: colors.ink },
   close: { width: hit, height: hit, alignItems: 'center', justifyContent: 'center', marginRight: -space.sm },
   loader: { paddingVertical: space.xl },
   action: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 54 },

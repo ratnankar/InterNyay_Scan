@@ -163,7 +163,7 @@ export default function Resize() {
 const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   apply: { minHeight: 40, paddingHorizontal: space.lg },
   stage: { flex: 1, marginHorizontal: space.lg, borderRadius: radius.md, backgroundColor: colors.stage, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  sheet: { backgroundColor: colors.white, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', shadowColor: '#14202E', shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
+  sheet: { backgroundColor: colors.white, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', shadowColor: '#14202E', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3 },
   image: { width: '100%', height: '100%' },
   note: { paddingHorizontal: space.lg, paddingTop: space.md },
   optionScroll: { flexGrow: 0 },

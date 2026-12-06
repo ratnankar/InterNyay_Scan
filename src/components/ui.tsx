@@ -59,6 +59,7 @@ export function Header({
         {title}
       </Text>
       <View style={[styles.headerSide, styles.headerRight]}>{right}</View>
+      <View style={styles.headerAccent} pointerEvents="none" />
     </View>
   )
 }
@@ -110,15 +111,15 @@ export function Button({
 }
 
 const buttonVariants = (c: Palette) => ({
-  primary: { backgroundColor: c.primary },
+  primary: { backgroundColor: c.goldBtn },
   secondary: { backgroundColor: c.barTint },
   danger: { backgroundColor: c.seal },
   ghost: { backgroundColor: 'transparent' },
 })
 
 const buttonText = (c: Palette) => ({
-  primary: c.onPrimary,
-  secondary: c.ink,
+  primary: c.onGold,
+  secondary: c.barDeep,
   danger: c.onSeal,
   ghost: c.accent,
 })
@@ -147,13 +148,13 @@ export function Chip({
       accessibilityLabel={label}
       accessibilityState={{ selected: !!active }}
     >
-      {icon ? <Feather name={icon} size={14} color={active ? colors.ink : colors.inkSoft} /> : null}
+      {icon ? <Feather name={icon} size={14} color={active ? colors.goldDeep : colors.inkSoft} /> : null}
       <Text style={[styles.chipLabel, active && styles.chipLabelActive]} numberOfLines={1}>
         {label}
       </Text>
       {active && onClear ? (
         <Pressable onPress={onClear} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Clear ${label} filter`}>
-          <Feather name="x" size={14} color={colors.ink} />
+          <Feather name="x" size={14} color={colors.goldDeep} />
         </Pressable>
       ) : null}
     </Pressable>
@@ -227,7 +228,7 @@ export function EmptyState({
   return (
     <View style={styles.empty}>
       <View style={styles.emptyIcon}>
-        <Feather name={icon} size={22} color={colors.inkSoft} />
+        <Feather name={icon} size={26} color={colors.barDeep} />
       </View>
       <Text style={styles.emptyTitle}>{title}</Text>
       {message ? <Text style={[type.small, styles.emptyMessage]}>{message}</Text> : null}
@@ -471,7 +472,7 @@ export function Row({
     >
       {icon ? (
         <View style={styles.rowIcon}>
-          <Feather name={icon} size={17} color={colors.inkSoft} />
+          <Feather name={icon} size={18} color={colors.barDeep} />
         </View>
       ) : null}
       <View style={styles.rowBody}>
@@ -491,13 +492,14 @@ export function Row({
 
 const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.paper },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm, height: 52 },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm, height: 56 },
+  headerAccent: { position: 'absolute', bottom: 0, left: '50%', marginLeft: -14, width: 28, height: 2, borderRadius: 1, backgroundColor: colors.gold, opacity: 0.8 },
   headerSide: { width: 108, justifyContent: 'center' },
   back: { width: hit, height: hit, alignItems: 'center', justifyContent: 'center' },
   headerRight: { alignItems: 'flex-end' },
-  headerTitle: { flex: 1, textAlign: 'center', fontFamily: fonts.sansSemi, fontSize: 16, color: colors.ink },
+  headerTitle: { flex: 1, textAlign: 'center', fontFamily: fonts.serif, fontSize: 18, color: colors.ink },
   button: {
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: radius.md,
     paddingHorizontal: space.lg,
     flexDirection: 'row',
@@ -506,51 +508,51 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
     gap: space.sm,
   },
   buttonOff: { opacity: 0.5 },
-  buttonPressed: { opacity: 0.85 },
-  buttonLabel: { fontFamily: fonts.sansSemi, fontSize: 14 },
+  buttonPressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
+  buttonLabel: { fontFamily: fonts.sansSemi, fontSize: 15 },
   pressed: { opacity: 0.75 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    height: 32,
+    height: 36,
     paddingHorizontal: space.md,
     borderRadius: radius.pill,
-    backgroundColor: colors.barTint,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: 'transparent',
+    borderColor: colors.line,
   },
-  chipActive: { backgroundColor: colors.surface, borderColor: colors.primary },
+  chipActive: { backgroundColor: colors.goldSoft, borderColor: colors.gold },
   chipLabel: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.inkSoft, maxWidth: 160 },
-  chipLabelActive: { color: colors.ink, fontFamily: fonts.sansSemi },
-  card: { backgroundColor: colors.surface, borderRadius: radius.md, padding: space.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
-  sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: space.lg, marginBottom: space.xs },
+  chipLabelActive: { color: colors.goldDeep, fontFamily: fonts.sansSemi },
+  card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.lg, borderWidth: 1, borderColor: colors.line },
+  sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: space.xl, marginBottom: space.sm },
   sectionAction: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.accent },
   pill: { borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3, alignSelf: 'flex-start' },
   pillLabel: { fontFamily: fonts.sansMedium, fontSize: 12 },
-  track: { height: 3, borderRadius: 2, backgroundColor: colors.line, overflow: 'hidden' },
-  fill: { height: 3, backgroundColor: colors.primary },
+  track: { height: 6, borderRadius: 3, backgroundColor: colors.line, overflow: 'hidden' },
+  fill: { height: 6, backgroundColor: colors.goldBtn },
   empty: { alignItems: 'center', paddingVertical: space.xxl, paddingHorizontal: space.xl, gap: space.sm },
-  emptyIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.barTint, alignItems: 'center', justifyContent: 'center', marginBottom: space.xs },
+  emptyIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.barTint, alignItems: 'center', justifyContent: 'center', marginBottom: space.xs },
   emptyTitle: { fontFamily: fonts.sansSemi, fontSize: 16, color: colors.ink, textAlign: 'center' },
   emptyAction: { marginTop: space.md, alignSelf: 'center' },
   listLabel: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
   skeleton: { backgroundColor: colors.line, borderRadius: radius.sm },
-  skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
-  skeletonIcon: { width: 36, height: 36, borderRadius: radius.sm },
+  skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, marginBottom: space.sm },
+  skeletonIcon: { width: 42, height: 42, borderRadius: radius.md },
   skeletonLines: { flex: 1, gap: space.sm },
   skeletonLineA: { height: 14, width: '70%' },
   skeletonLineB: { height: 11, width: '45%' },
-  banner: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, padding: space.md, borderRadius: radius.sm, marginBottom: space.md },
+  banner: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, padding: space.md, borderRadius: radius.md, marginBottom: space.md },
   bannerIcon: { marginTop: 1 },
   bannerText: { flex: 1, fontFamily: fonts.sansMedium, fontSize: 13, lineHeight: 18 },
   bannerAction: { fontFamily: fonts.sansSemi, fontSize: 13, textDecorationLine: 'underline' },
-  avatar: { backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontFamily: fonts.sansSemi, color: colors.onPrimary },
+  avatar: { backgroundColor: colors.bar, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontFamily: fonts.serifBold, color: colors.gold },
   emptyMessage: { textAlign: 'center' },
   field: { gap: 6, marginBottom: space.lg },
   inputWrap: {
-    minHeight: 46,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: radius.sm,
@@ -560,7 +562,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
     paddingRight: space.sm,
   },
   input: { flex: 1, minHeight: 46, paddingHorizontal: space.md, fontFamily: fonts.sans, fontSize: 16, color: colors.ink },
-  inputFocused: { borderColor: colors.primary },
+  inputFocused: { borderColor: colors.gold, borderWidth: 1.5 },
   inputError: { borderColor: colors.seal },
   inputMulti: { minHeight: 240, alignItems: 'stretch' },
   inputTextMulti: { paddingTop: space.md, textAlignVertical: 'top', lineHeight: 24 },
@@ -569,24 +571,24 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    height: 42,
+    height: 48,
     borderRadius: radius.md,
-    backgroundColor: colors.barTint,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: 'transparent',
+    borderColor: colors.line,
     paddingHorizontal: space.md,
   },
   searchInput: { flex: 1, fontFamily: fonts.sans, fontSize: 15, color: colors.ink, paddingVertical: 0 },
-  segmented: { flexDirection: 'row', backgroundColor: colors.barTint, borderRadius: radius.sm, padding: 2 },
-  segment: { flex: 1, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
-  segmentActive: { backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+  segmented: { flexDirection: 'row', backgroundColor: colors.barTint, borderRadius: radius.md, padding: 3 },
+  segment: { flex: 1, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
+  segmentActive: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.gold },
   segmentLabel: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.inkSoft },
   segmentLabelActive: { color: colors.ink, fontFamily: fonts.sansSemi },
-  listRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, minHeight: 56 },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, minHeight: 64 },
   rowIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm,
+    width: 40,
+    height: 40,
+    borderRadius: radius.md,
     backgroundColor: colors.barTint,
     alignItems: 'center',
     justifyContent: 'center',

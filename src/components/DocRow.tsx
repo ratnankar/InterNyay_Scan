@@ -17,17 +17,22 @@ export function DocRow({ doc, onPress, context }: { doc: Doc; onPress: () => voi
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
       <View style={[styles.icon, scan && styles.iconScan]}>
-        <Feather name={scan ? 'camera' : 'file-text'} size={17} color={colors.inkSoft} />
+        <Feather name={scan ? 'camera' : 'file-text'} size={20} color={colors.barDeep} />
       </View>
       <View style={styles.body}>
-        <Text style={styles.name} numberOfLines={1}>
+        <Text style={styles.name} numberOfLines={2}>
           {doc.name}
         </Text>
         <Text style={type.small} numberOfLines={1}>
-          {[context, ...parts].filter(Boolean).join('  ·  ')}
+          {parts.join('  ·  ')}
         </Text>
+        {context ? (
+          <Text style={type.small} numberOfLines={1}>
+            {context}
+          </Text>
+        ) : null}
       </View>
-      <Feather name="more-horizontal" size={18} color={colors.inkFaint} style={styles.more} />
+      <Feather name="more-vertical" size={20} color={colors.inkFaint} style={styles.more} />
     </Pressable>
   )
 }
@@ -35,17 +40,20 @@ export function DocRow({ doc, onPress, context }: { doc: Doc; onPress: () => voi
 const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   row: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: space.md,
-    paddingVertical: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.line,
-    minHeight: 60,
+    padding: space.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    marginBottom: space.sm,
+    minHeight: 64,
   },
-  icon: { width: 36, height: 36, borderRadius: radius.sm, backgroundColor: colors.barTint, alignItems: 'center', justifyContent: 'center' },
+  icon: { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.paper, alignItems: 'center', justifyContent: 'center' },
   iconScan: { backgroundColor: colors.barTint },
-  body: { flex: 1, gap: 1 },
-  name: { fontFamily: fonts.sansMedium, fontSize: 15, lineHeight: 20, color: colors.ink },
+  body: { flex: 1, gap: 2 },
+  name: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 21, color: colors.ink },
   more: { alignSelf: 'center' },
-  pressed: { opacity: 0.6 },
+  pressed: { opacity: 0.75 },
 })
