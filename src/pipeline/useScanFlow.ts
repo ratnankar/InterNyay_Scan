@@ -8,7 +8,7 @@ import type { EditPage } from './types'
 type Source = 'camera' | 'gallery' | 'pdf'
 type ImportSource = Exclude<Source, 'camera'>
 
-export async function collectPages(source: ImportSource): Promise<EditPage[]> {
+async function collectPages(source: ImportSource): Promise<EditPage[]> {
   const { sessionId, pages } = useDraft.getState()
   const room = MAX_PAGES - pages.length
   if (room <= 0) {

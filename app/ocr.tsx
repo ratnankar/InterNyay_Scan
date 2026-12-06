@@ -181,6 +181,12 @@ export default function OcrScreen() {
   const out = chosen.length > 0 ? chosen : text
   const partial = chosen.length > 0
 
+  // A different page starts whole on the screen.
+  const pageUri = page?.uri
+  useEffect(() => {
+    setZoom(1)
+  }, [pageUri])
+
   const copy = async () => {
     await Clipboard.setStringAsync(out)
     success()
@@ -232,13 +238,13 @@ export default function OcrScreen() {
       {onImage && page ? (
         <View style={styles.pickArea}>
           <Text style={[type.small, styles.pickHint]}>
-            {picked.size > 0 ? `${picked.size} ${picked.size === 1 ? 'word' : 'words'} selected` : 'Tap a word, or press on a word and drag across the text you want. Drag the two round handles to adjust.'}
+            {picked.size > 0 ? `${picked.size} ${picked.size === 1 ? 'word' : 'words'} selected` : 'Tap a word, or press on a word and drag across the text you want. Pinch with two fingers to zoom, drag the page to move it.'}
           </Text>
-          <SelectableImage uri={page.uri} width={page.width} height={page.height} words={page.words} selected={picked} onChange={setPicked} zoom={zoom} />
+          <SelectableImage key={page.uri} uri={page.uri} width={page.width} height={page.height} words={page.words} selected={picked} onChange={setPicked} zoom={zoom} onZoomChange={setZoom} />
           <View style={styles.pickTools}>
             <Button label="Select all" icon="check-square" variant="secondary" onPress={() => setPicked(new Set(page.words.map((_, i) => i)))} style={styles.flex} />
             <Button label="Clear" icon="x" variant="secondary" onPress={() => setPicked(new Set())} disabled={picked.size === 0} style={styles.flex} />
-            <Button label={zoom > 1 ? 'Fit page' : 'Zoom in'} icon={zoom > 1 ? 'zoom-out' : 'zoom-in'} variant="secondary" onPress={() => setZoom((z) => (z > 1 ? 1 : 2.2))} style={styles.flex} />
+            <Button label={zoom > 1.05 ? 'Fit page' : 'Zoom in'} icon={zoom > 1.05 ? 'zoom-out' : 'zoom-in'} variant="secondary" onPress={() => setZoom((z) => (z > 1.05 ? 1 : 2.2))} style={styles.flex} />
           </View>
         </View>
       ) : (

@@ -1,16 +1,17 @@
 import { Feather } from '@expo/vector-icons'
-import { Canvas, Circle, Path, Skia } from '@shopify/react-native-skia'
+import { Canvas, Circle, Group } from '@shopify/react-native-skia'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import { File } from 'expo-file-system'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, BackHandler, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { useFrameCallback, useDerivedValue, useSharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button } from '@/components/ui'
 import { MAX_PAGES } from '@/constants'
 import { type Quad } from '@/imaging/geometry'
-import { lerpQuad, normalizeQuad, quadShift, quadToView, uprightQuad } from '@/imaging/live'
+import { normalizeQuad, quadShift, quadToView, uprightQuad } from '@/imaging/live'
 import { detectLive } from '@/imaging/render'
 import { importFromGallery, pageFromPhoto, type CropRect } from '@/pipeline/importPages'
 import type { EditPage } from '@/pipeline/types'
@@ -19,13 +20,15 @@ import { fonts, radius, space } from '@/theme'
 import { success, tap, warn } from '@/utils/haptics'
 
 type Mode = 'auto' | 'manual' | 'id'
-type Side = 'front' | 'back'
 
 const WHITE = '#FFFFFF'
 const INK = '#0A1628'
 const GOLD = '#D8B856'
 const SHADE = 'rgba(255,255,255,0.16)'
 const FOUND = '#4CD07D'
+const POINT_RING = 13
+const POINT_DOT = 6
+const GLIDE_MS = 85
 const CARD_RATIO = 85.6 / 53.98
 const GUIDE_WIDTH = 0.9
 const TOP_BAR = 52
@@ -41,10 +44,6 @@ const HINTS: Record<Mode, string> = {
   auto: 'Looking for the page edges…',
   manual: 'You will set the corners after you capture',
   id: '',
-}
-
-function outlinePath(q: Quad) {
-  return Skia.PathBuilder.Make().moveTo(q[0].x, q[0].y).lineTo(q[1].x, q[1].y).lineTo(q[2].x, q[2].y).lineTo(q[3].x, q[3].y).close().build()
 }
 
 function cropFor(photoW: number, photoH: number, viewW: number, viewH: number, guide: { x: number; y: number; w: number; h: number }): CropRect {
@@ -66,13 +65,12 @@ export default function Camera() {
   const { append } = useLocalSearchParams<{ append?: string }>()
   const added = useRef<string[]>([])
   const [mode, setMode] = useState<Mode>('auto')
-  const [side, setSide] = useState<Side>('front')
   const [torch, setTorch] = useState(false)
   const [busy, setBusy] = useState(false)
   const [count, setCount] = useState(0)
   const pageCount = useDraft((s) => s.pages.length)
   const [ready, setReady] = useState(false)
-  const [outline, setOutline] = useState<Quad | null>(null)
+  const [found, setFound] = useState(false)
   const [steady, setSteady] = useState(false)
   const busyRef = useRef(false)
   busyRef.current = busy
@@ -92,40 +90,68 @@ export default function Camera() {
       StyleSheet.create({
         top: { paddingTop: insets.top },
         preview: { width, height: previewHeight },
-        guide: { left: guide.x, top: guide.y, width: guide.w, height: guide.h },
         guideLabel: { top: Math.max(space.sm, guide.y - 40) },
         controls: { paddingBottom: Math.max(insets.bottom, space.md) },
       }),
     [insets.top, insets.bottom, width, previewHeight, guide],
   )
 
-  // Auto mode: again and again a small still of the view is taken and searched for the page. The
-  // outline eases from one result to the next and disappears when the page is lost for a few looks.
-  const shown = useRef<Quad | null>(null)
-  const frame = useRef<number | null>(null)
+  // Auto mode: small stills of the view are searched for the page again and again. Only the four
+  // corner points are drawn. Each new result is just a target; the points are eased towards it on
+  // the UI thread every frame, so they glide instead of jumping from result to result.
+  const target = useSharedValue<number[]>([0, 0, 0, 0, 0, 0, 0, 0])
+  const current = useSharedValue<number[]>([0, 0, 0, 0, 0, 0, 0, 0])
+  const wanted = useSharedValue(0)
+  const locked = useSharedValue(0)
+  const fade = useSharedValue(0)
+
+  useFrameCallback((info) => {
+    'worklet'
+    const dt = Math.min(64, info.timeSincePreviousFrame ?? 16)
+    const k = 1 - Math.exp(-dt / GLIDE_MS)
+    const next = current.value.slice()
+    let moved = false
+    for (let i = 0; i < 8; i++) {
+      const d = target.value[i] - next[i]
+      if (Math.abs(d) > 0.05) {
+        next[i] += d * k
+        moved = true
+      }
+    }
+    if (moved) current.value = next
+    const f = fade.value + (wanted.value - fade.value) * (1 - Math.exp(-dt / 110))
+    fade.value = Math.abs(wanted.value - f) < 0.01 ? wanted.value : f
+  })
+
+  const ringColor = useDerivedValue(() => (locked.value > 0.5 ? FOUND : GOLD))
+  const p0x = useDerivedValue(() => current.value[0])
+  const p0y = useDerivedValue(() => current.value[1])
+  const p1x = useDerivedValue(() => current.value[2])
+  const p1y = useDerivedValue(() => current.value[3])
+  const p2x = useDerivedValue(() => current.value[4])
+  const p2y = useDerivedValue(() => current.value[5])
+  const p3x = useDerivedValue(() => current.value[6])
+  const p3y = useDerivedValue(() => current.value[7])
+  const pointXs = [p0x, p1x, p2x, p3x]
+  const pointYs = [p0y, p1y, p2y, p3y]
+
   useEffect(() => {
-    const glide = (next: Quad | null) => {
-      if (frame.current !== null) cancelAnimationFrame(frame.current)
-      const from = shown.current
-      if (!next || !from || quadShift(from, next) > width * 0.35) {
-        shown.current = next
-        setOutline(next)
+    const aim = (q: Quad | null, jump: boolean) => {
+      if (!q) {
+        wanted.value = 0
         return
       }
-      const begin = Date.now()
-      const step = () => {
-        const t = Math.min(1, (Date.now() - begin) / 220)
-        const q = lerpQuad(from, next, t)
-        shown.current = q
-        setOutline(q)
-        frame.current = t < 1 ? requestAnimationFrame(step) : null
-      }
-      frame.current = requestAnimationFrame(step)
+      const flat = [q[0].x, q[0].y, q[1].x, q[1].y, q[2].x, q[2].y, q[3].x, q[3].y]
+      target.value = flat
+      if (jump || fade.value < 0.05) current.value = flat
+      wanted.value = 1
     }
 
     if (mode !== 'auto' || !ready || !permission?.granted) {
-      glide(null)
+      aim(null, false)
+      setFound(false)
       setSteady(false)
+      locked.value = 0
       return
     }
     let alive = true
@@ -133,9 +159,11 @@ export default function Camera() {
       let misses = 0
       let stable = 0
       let last: Quad | null = null
+      let shownQuad: Quad | null = null
+      let pending: Quad | null = null
       while (alive) {
         if (busyRef.current || !onScreen.current || !cameraRef.current) {
-          await new Promise((r) => setTimeout(r, 250))
+          await new Promise((r) => setTimeout(r, 200))
           continue
         }
         try {
@@ -156,28 +184,46 @@ export default function Camera() {
             let unit = normalizeQuad(seen.quad, seen.width, seen.height)
             if (sideways) unit = uprightQuad(unit)
             const view = quadToView(unit, sideways ? seen.height : seen.width, sideways ? seen.width : seen.height, width, previewHeight)
-            stable = last && quadShift(last, view) < width * 0.025 ? stable + 1 : 0
-            last = view
             misses = 0
-            setSteady(stable >= 2)
-            glide(view)
-          } else if (seen && ++misses >= 3) {
+            // A big jump is believed only when the next look agrees with it; a single odd result is ignored.
+            const far = shownQuad !== null && quadShift(shownQuad, view) > width * 0.3
+            if (far && !(pending && quadShift(pending, view) < width * 0.08)) {
+              pending = view
+            } else {
+              pending = null
+              // Tiny changes are noise: hold the points still instead of trembling.
+              const tiny = shownQuad !== null && quadShift(shownQuad, view) < width * 0.006
+              if (!tiny) {
+                shownQuad = view
+                aim(view, far)
+              }
+              stable = last && quadShift(last, view) < width * 0.025 ? stable + 1 : 0
+              last = view
+              const isSteady = stable >= 2
+              setSteady(isSteady)
+              locked.value = isSteady ? 1 : 0
+              setFound(true)
+            }
+          } else if (seen && ++misses >= 4) {
             last = null
+            shownQuad = null
+            pending = null
             stable = 0
             setSteady(false)
-            glide(null)
+            setFound(false)
+            locked.value = 0
+            aim(null, false)
           }
         } catch {
           // A missed look is fine; try again.
         }
-        await new Promise((r) => setTimeout(r, 120))
+        await new Promise((r) => setTimeout(r, 30))
       }
     })()
     return () => {
       alive = false
-      if (frame.current !== null) cancelAnimationFrame(frame.current)
     }
-  }, [mode, ready, permission?.granted, width, previewHeight])
+  }, [mode, ready, permission?.granted, width, previewHeight, target, current, wanted, locked, fade])
 
   const register = useCallback((pages: EditPage[]) => {
     if (pages.length === 0) return
@@ -253,7 +299,6 @@ export default function Camera() {
       const page = await pageFromPhoto(photo.uri, useDraft.getState().sessionId, crop, mode === 'auto')
       register([page])
       if (mode === 'manual') router.push({ pathname: '/crop', params: { id: page.id, manual: '1' } })
-      if (mode === 'id') setSide((s) => (s === 'front' ? 'back' : 'front'))
       success()
     } catch (e) {
       warn()
@@ -285,7 +330,6 @@ export default function Camera() {
     if (next === mode) return
     tap()
     setMode(next)
-    setSide('front')
   }
 
   if (!permission) return <View style={styles.root} />
@@ -332,24 +376,41 @@ export default function Camera() {
         <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="back" enableTorch={torch} autofocus="on" ratio="4:3" animateShutter={mode !== 'auto'} onCameraReady={() => setReady(true)} />
         {mode === 'id' ? (
           <>
-            <View style={[styles.guide, dynamic.guide]} />
+            <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+              {[
+                [guide.x, guide.y],
+                [guide.x + guide.w, guide.y],
+                [guide.x + guide.w, guide.y + guide.h],
+                [guide.x, guide.y + guide.h],
+              ].map(([x, y], i) => (
+                <Group key={i}>
+                  <Circle cx={x} cy={y} r={POINT_RING} color="rgba(0,0,0,0.35)" />
+                  <Circle cx={x} cy={y} r={POINT_RING} color={GOLD} style="stroke" strokeWidth={2.5} />
+                  <Circle cx={x} cy={y} r={POINT_DOT} color={GOLD} />
+                </Group>
+              ))}
+            </Canvas>
             <View style={[styles.guideLabel, dynamic.guideLabel]}>
-              <Text style={styles.guideText}>{side === 'front' ? 'Front of ID card' : 'Back of ID card'}</Text>
+              <Text style={styles.guideText}>ID card</Text>
             </View>
           </>
         ) : null}
-        {mode === 'auto' && outline ? (
+        {mode === 'auto' ? (
           <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-            <Path path={outlinePath(outline)} color={steady ? 'rgba(76,208,125,0.20)' : 'rgba(216,184,86,0.16)'} style="fill" />
-            <Path path={outlinePath(outline)} color={steady ? FOUND : GOLD} style="stroke" strokeWidth={3} strokeJoin="round" />
-            {outline.map((p, i) => (
-              <Circle key={i} cx={p.x} cy={p.y} r={7} color={steady ? FOUND : GOLD} />
-            ))}
+            <Group opacity={fade}>
+              {pointXs.map((cx, i) => (
+                <Group key={i}>
+                  <Circle cx={cx} cy={pointYs[i]} r={POINT_RING} color="rgba(0,0,0,0.35)" />
+                  <Circle cx={cx} cy={pointYs[i]} r={POINT_RING} color={ringColor} style="stroke" strokeWidth={2.5} />
+                  <Circle cx={cx} cy={pointYs[i]} r={POINT_DOT} color={ringColor} />
+                </Group>
+              ))}
+            </Group>
           </Canvas>
         ) : null}
         {mode !== 'id' ? (
           <View style={styles.hint}>
-            <Text style={styles.guideText}>{mode === 'auto' ? (outline ? (steady ? 'Page found. Tap to capture' : 'Hold steady…') : HINTS.auto) : HINTS[mode]}</Text>
+            <Text style={styles.guideText}>{mode === 'auto' ? (found ? (steady ? 'Page found. Tap to capture' : 'Hold steady…') : HINTS.auto) : HINTS[mode]}</Text>
           </View>
         ) : null}
         {busy ? (
@@ -419,7 +480,6 @@ const styles = StyleSheet.create({
   iconBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: SHADE },
   iconBtnOn: { backgroundColor: GOLD },
   preview: { overflow: 'hidden', backgroundColor: '#000000' },
-  guide: { position: 'absolute', pointerEvents: 'none', borderWidth: 1.5, borderColor: GOLD },
   guideLabel: { position: 'absolute', pointerEvents: 'none', left: 0, right: 0, alignItems: 'center' },
   guideText: { fontFamily: fonts.sansSemi, fontSize: 14, color: WHITE, backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: space.md, paddingVertical: space.xs + 2, borderRadius: radius.pill, overflow: 'hidden' },
   hint: { position: 'absolute', pointerEvents: 'none', left: 0, right: 0, bottom: space.md, alignItems: 'center' },

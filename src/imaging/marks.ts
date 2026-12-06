@@ -14,7 +14,7 @@ export type Stroke = {
   points: number[] // x0, y0, x1, y1, ...
 }
 
-export type Rotation = 0 | 90 | 180 | 270
+type Rotation = 0 | 90 | 180 | 270
 
 export type TextBox = {
   id: string
@@ -36,7 +36,7 @@ export function shortEdge(width: number, height: number): number {
   return Math.max(1, Math.min(width, height))
 }
 
-export function nextRotation(rotation: Rotation): Rotation {
+function nextRotation(rotation: Rotation): Rotation {
   return ((rotation + 90) % 360) as Rotation
 }
 
@@ -114,7 +114,7 @@ export function fillSigmas(brushPx: number, maxSigma: number): [number, number, 
   return [Math.min(fine, cap), Math.min(fine * 4, cap), Math.min(fine * 16, cap)]
 }
 
-export type PathOp = { op: 'M' | 'L' | 'Q'; v: number[] }
+type PathOp = { op: 'M' | 'L' | 'Q'; v: number[] }
 
 // Turns a list of points into a smooth curve: each recorded point becomes a control point and the
 // curve passes through the midpoints between them, so brush strokes have no corners.

@@ -1,8 +1,8 @@
-export type CustomSizeId = `custom:${number}`
+type CustomSizeId = `custom:${number}`
 
 export type PageSizeId = CustomSizeId | 'auto' | 'a4p' | 'a4l' | 'a3p' | 'a3l' | 'a5p' | 'a5l' | 'letterp' | 'letterl' | 'legalp' | 'legall'
 
-export type PageSizeOption = { id: PageSizeId; label: string; ratio: number | null }
+type PageSizeOption = { id: PageSizeId; label: string; ratio: number | null }
 
 const A = 210 / 297
 const LETTER = 8.5 / 11
@@ -23,8 +23,8 @@ export const PAGE_SIZES: PageSizeOption[] = [
   { id: 'legall', label: 'US legal landscape', ratio: 1 / LEGAL },
 ]
 
-export const MIN_RATIO = 0.4
-export const MAX_RATIO = 2.5
+const MIN_RATIO = 0.4
+const MAX_RATIO = 2.5
 
 export function customId(ratio: number): CustomSizeId {
   const r = Math.min(MAX_RATIO, Math.max(MIN_RATIO, ratio))

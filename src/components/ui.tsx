@@ -33,16 +33,18 @@ export function Header({
   title,
   onBack,
   right,
+  sideWidth,
 }: {
   title: string
   onBack?: () => void
   right?: ReactNode
+  sideWidth?: number
 }) {
   const { colors } = useTheme()
   const styles = useStyles(makeStyles)
   return (
     <View style={styles.header}>
-      <View style={styles.headerSide}>
+      <View style={[styles.headerSide, sideWidth ? { width: sideWidth } : null]}>
         {onBack ? (
           <Pressable
             onPress={onBack}
@@ -58,7 +60,7 @@ export function Header({
       <Text style={styles.headerTitle} numberOfLines={1} accessibilityRole="header">
         {title}
       </Text>
-      <View style={[styles.headerSide, styles.headerRight]}>{right}</View>
+      <View style={[styles.headerSide, styles.headerRight, sideWidth ? { width: sideWidth } : null]}>{right}</View>
       <View style={styles.headerAccent} pointerEvents="none" />
     </View>
   )
@@ -248,7 +250,7 @@ export function ListLabel({ title, shown, total }: { title: string; shown: numbe
   )
 }
 
-export function Skeleton({ style }: { style?: StyleProp<ViewStyle> }) {
+function Skeleton({ style }: { style?: StyleProp<ViewStyle> }) {
   const styles = useStyles(makeStyles)
   const opacity = useRef(new Animated.Value(0.55)).current
   useEffect(() => {

@@ -1,4 +1,4 @@
-export const CASE_DOCUMENT_TYPES = [
+const CASE_DOCUMENT_TYPES = [
   'Petition/Complaint/Chargesheet',
   'Written Submission',
   'Replication',
@@ -12,7 +12,7 @@ export const CASE_DOCUMENT_TYPES = [
   'Ex-Parte Evidence by way of Affidavit',
 ]
 
-export const CLIENT_DOCUMENT_TYPES = [
+const CLIENT_DOCUMENT_TYPES = [
   'ID Proof',
   'Address Proof',
   'Vakalatnama',

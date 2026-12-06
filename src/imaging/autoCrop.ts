@@ -8,7 +8,7 @@ export function rgbaToGray(rgba: ArrayLike<number>, width: number, height: numbe
   return gray
 }
 
-export function otsuThreshold(gray: Uint8Array): number {
+function otsuThreshold(gray: Uint8Array): number {
   const hist = new Array<number>(256).fill(0)
   for (let i = 0; i < gray.length; i++) hist[gray[i]]++
   const total = gray.length

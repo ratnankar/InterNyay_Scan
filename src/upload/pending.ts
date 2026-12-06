@@ -67,7 +67,7 @@ function pendingDir(id: string): Directory {
   return new Directory(pendingRoot(), id)
 }
 
-export type EnqueueInput = {
+type EnqueueInput = {
   id: string
   name: string
   category: string
@@ -111,7 +111,7 @@ export async function enqueue(input: EnqueueInput): Promise<void> {
   )
 }
 
-export async function getRow(id: string): Promise<ScanRow | null> {
+async function getRow(id: string): Promise<ScanRow | null> {
   const db = await getDb()
   const row = await db.getFirstAsync<Raw>('SELECT * FROM scans WHERE id = ?', id)
   return row ? map(row) : null

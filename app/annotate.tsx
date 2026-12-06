@@ -27,7 +27,7 @@ import { measureText } from '@/imaging/render'
 import { usePreview } from '@/imaging/usePreview'
 import type { EditPage } from '@/pipeline/types'
 import { useDraft } from '@/store/draft'
-import { type Theme, fonts, hit, radius, space, useStyles, useTheme } from '@/theme'
+import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
 import { tap } from '@/utils/haptics'
 import { newId } from '@/utils/format'
 
@@ -437,6 +437,7 @@ export default function Annotate() {
       <Header
         title={TITLES[mode]}
         onBack={cancel}
+        sideWidth={176}
         right={
           <View style={styles.headerActions}>
             <Pressable onPress={undo} disabled={!dirty} hitSlop={6} accessibilityRole="button" accessibilityLabel="Undo" style={styles.iconBtn}>
@@ -607,9 +608,9 @@ export default function Annotate() {
 
 const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   flex: { flex: 1 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  iconBtn: { width: hit - 6, height: hit, alignItems: 'center', justifyContent: 'center' },
-  done: { minHeight: 40, paddingHorizontal: space.md },
+  headerActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: space.xs },
+  iconBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  done: { minHeight: 40, paddingHorizontal: space.md, marginLeft: space.xs },
   stage: { flex: 1, marginHorizontal: space.lg, borderRadius: radius.md, backgroundColor: colors.stage, overflow: 'hidden' },
   overlay: { ...StyleSheet.absoluteFill },
   zoomPill: { position: 'absolute', top: space.md, left: space.md, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, paddingVertical: space.xs + 2, borderRadius: radius.pill, backgroundColor: colors.veilStrong },

@@ -115,7 +115,6 @@ export default function Resize() {
       <View style={styles.sizeRow}>
         <Text style={styles.sizeName}>{`Photo ${Math.round(photo.scale * 100)}%`}</Text>
         <Slider
-          key={Math.round(photo.scale * 1000)}
           style={styles.slider}
           minimumValue={MIN_PHOTO_SCALE}
           maximumValue={MAX_PHOTO_SCALE}
@@ -123,7 +122,7 @@ export default function Resize() {
           minimumTrackTintColor={colors.bar}
           maximumTrackTintColor={colors.line}
           thumbTintColor={colors.bar}
-          onSlidingComplete={(v) => setPhoto((p) => clampPhoto(v, p.x, p.y))}
+          onValueChange={(v) => setPhoto((p) => (Math.abs(p.scale - v) < 0.0005 ? p : clampPhoto(v, p.x, p.y)))}
           accessibilityLabel="Photo size"
         />
         <Button label="Reset" variant="secondary" onPress={reset} style={styles.reset} />
@@ -173,7 +172,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   optionLabel: { fontFamily: fonts.sansMedium, fontSize: 12, textAlign: 'center', color: colors.inkSoft },
   optionLabelOn: { color: colors.accent },
   sizeRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.sm },
-  sizeName: { width: 92, fontFamily: fonts.sansMedium, fontSize: 13, color: colors.inkSoft },
+  sizeName: { width: 92, fontFamily: fonts.sansMedium, fontSize: 13, color: colors.inkSoft, fontVariant: ['tabular-nums'] },
   slider: { flex: 1, height: 36 },
   reset: { minHeight: 36, paddingHorizontal: space.md },
   rotated: { transform: [{ rotate: '90deg' }] },

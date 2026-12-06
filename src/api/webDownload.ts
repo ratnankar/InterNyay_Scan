@@ -29,7 +29,7 @@ async function fetchBlob(doc: { id: string }): Promise<Blob> {
   return new Blob([await res.arrayBuffer()], { type: 'application/pdf' })
 }
 
-export function pdfFileName(name: string): string {
+function pdfFileName(name: string): string {
   const base = safeFileName(name)
   return base.toLowerCase().endsWith('.pdf') ? base : `${base}.pdf`
 }

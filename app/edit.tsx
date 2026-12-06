@@ -4,9 +4,9 @@ import { router, useNavigation } from 'expo-router'
 import { useEffect, useState, type ComponentProps } from 'react'
 import { ActivityIndicator, Alert, FlatList, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import { ActionSheet, type ActionItem } from '@/components/Sheet'
+import { FilterStrip } from '@/components/FilterStrip'
 import { SwapImage } from '@/components/SwapImage'
-import { Button, Chip, Header, Screen } from '@/components/ui'
-import { FILTERS } from '@/imaging/filters'
+import { Button, Header, Screen } from '@/components/ui'
 import { usePreview } from '@/imaging/usePreview'
 import { exportDraftPdf } from '@/pdf/exportDraft'
 import { previewPdf, sharePdf } from '@/pdf/localPdf'
@@ -190,11 +190,7 @@ export default function Edit() {
       </View>
 
       {panel === 'filters' ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll} contentContainerStyle={styles.filters}>
-          {FILTERS.map((f) => (
-            <Chip key={f.id} label={f.label} active={page.filter === f.id} onPress={() => patch({ filter: f.id })} />
-          ))}
-        </ScrollView>
+        <FilterStrip page={page} onPick={(filter) => patch({ filter })} applyAll={applyAll} onApplyAll={setApplyAll} count={pages.length} />
       ) : null}
 
       {panel === 'adjust' ? (
@@ -339,8 +335,6 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   stage: { flex: 1, marginHorizontal: space.lg, borderRadius: radius.md, backgroundColor: colors.stage, overflow: 'hidden' },
   busy: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.veil },
   previewError: { position: 'absolute', alignSelf: 'center', top: '45%' },
-  filterScroll: { flexGrow: 0, flexShrink: 0 },
-  filters: { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
   adjust: { paddingHorizontal: space.lg, gap: space.xs },
   flex: { flex: 1 },
   sliderRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },

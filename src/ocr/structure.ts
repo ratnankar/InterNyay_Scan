@@ -1,5 +1,5 @@
-export type LineInput = { text: string; width: number }
-export type BlockInput = { lines: LineInput[] }
+type LineInput = { text: string; width: number }
+type BlockInput = { lines: LineInput[] }
 
 const TERMINAL = /[.:;?!।)\]”"']\s*$/
 const HYPHEN = /[-‐]\s*$/
@@ -7,7 +7,7 @@ const COMMA = /,\s*$/
 const LATIN = /[A-Za-z]/
 const STARTS_LOWER = /^[a-z(]/
 
-export function blockToText(block: BlockInput): string {
+function blockToText(block: BlockInput): string {
   const lines = block.lines.map(l => ({ text: l.text.trim(), width: l.width })).filter(l => l.text.length > 0)
   if (lines.length === 0) return ''
   const widest = Math.max(...lines.map(l => l.width))

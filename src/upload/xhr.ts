@@ -2,7 +2,7 @@ import { API_BASE, ApiError, handleSession } from '@/api/http'
 import type { Doc } from '@/api/types'
 import { getToken, setToken } from '@/auth/token'
 
-export type ScanUpload = {
+type ScanUpload = {
   uploadId: string
   name: string
   category: string

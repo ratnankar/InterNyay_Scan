@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { findDocumentQuad } from '../src/imaging/autoCrop'
 import type { Quad } from '../src/imaging/geometry'
-import { coverMap, lerpQuad, normalizeQuad, quadShift, quadToView, uprightQuad } from '../src/imaging/live'
+import { coverMap, normalizeQuad, quadShift, quadToView, uprightQuad } from '../src/imaging/live'
 import { nearestWord, orderWords, selectionExtent } from '../src/ocr/select'
 
 const box: Quad = [
@@ -34,11 +34,9 @@ describe('live outline mapping', () => {
     expect(u[0]).toEqual({ x: 1, y: 0 })
     expect(u[1]).toEqual({ x: 1, y: 1 })
   })
-  it('eases between outlines', () => {
+  it('measures how far an outline moved', () => {
     const b: Quad = box.map((p) => ({ x: p.x + 10, y: p.y })) as Quad
     expect(quadShift(box, b)).toBeCloseTo(10)
-    expect(lerpQuad(box, b, 0.5)[0].x).toBeCloseTo(15)
-    expect(lerpQuad(box, b, 1)).toEqual(b)
   })
 })
 

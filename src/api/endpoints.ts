@@ -23,7 +23,7 @@ export const casesApi = {
 }
 
 // Hearing orders are not shown anywhere in this app
-export const isOrder = (d: Doc) => d.miscRole === 'ORDER' || d.orderSeq != null || d.orderDate != null
+const isOrder = (d: Doc) => d.miscRole === 'ORDER' || d.orderSeq != null || d.orderDate != null
 const withoutOrders = (docs: Doc[]) => docs.filter((d) => !isOrder(d))
 const pageWithoutOrders = (page: PageResult<Doc>): PageResult<Doc> => ({ ...page, content: withoutOrders(page.content) })
 

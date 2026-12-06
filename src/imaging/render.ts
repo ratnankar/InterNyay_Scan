@@ -580,7 +580,7 @@ export function rememberQuad(uri: string, quad: Quad | null) {
   detections.set(uri, Promise.resolve(quad))
 }
 
-const LIVE_EDGE = 240
+const LIVE_EDGE = 320
 
 // One look at a still from the camera: the page outline (in pixels of the returned size) or null.
 export async function detectLive(uri: string): Promise<{ quad: Quad | null; width: number; height: number }> {

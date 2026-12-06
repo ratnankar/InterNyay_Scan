@@ -28,11 +28,6 @@ export function quadToView(q: Quad, photoW: number, photoH: number, viewW: numbe
   return [m(q[0]), m(q[1]), m(q[2]), m(q[3])]
 }
 
-export function lerpQuad(a: Quad, b: Quad, t: number): Quad {
-  const l = (p: Point, q: Point): Point => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t })
-  return [l(a[0], b[0]), l(a[1], b[1]), l(a[2], b[2]), l(a[3], b[3])]
-}
-
 // Average distance between matching corners.
 export function quadShift(a: Quad, b: Quad): number {
   let total = 0

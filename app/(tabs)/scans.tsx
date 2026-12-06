@@ -238,7 +238,6 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   pendingTop: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start' },
   pendingActions: { flexDirection: 'row', gap: space.sm },
   flex: { flex: 1 },
-  error: { fontSize: 13, color: colors.seal },
   more: { paddingVertical: space.lg },
   listTitle: { marginTop: space.sm, marginBottom: space.sm },
 })
