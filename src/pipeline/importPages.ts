@@ -46,7 +46,8 @@ async function normalize(uri: string, sessionId: string, autoCrop: boolean): Pro
   let quad = null
   if (autoCrop) {
     try {
-      quad = await detectQuad(target.uri)
+      // Giving the size lets the phone shrink the photo before it is opened, which is far quicker.
+      quad = await detectQuad(target.uri, { width: result.width, height: result.height })
     } catch {
       quad = null
     }

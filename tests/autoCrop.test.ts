@@ -177,6 +177,14 @@ describe('findDocumentQuad on hard scenes', () => {
     expectCorners(findDocumentQuad(gray, w, h, false, rgba), page, 4)
   })
 
+  it('finds a white page lying on a white desk from its faint edges', () => {
+    const { gray, rgba } = rgbScene(w, h, (x, y) => {
+      if (inPage(x, y)) return x > 70 && x < 230 && y > 80 && y < 320 && y % 16 < 3 ? [70, 70, 70] : [236, 236, 234]
+      return [214, 214, 213]
+    })
+    expectCorners(findDocumentQuad(gray, w, h, false, rgba), page, 4)
+  })
+
   it('does not report a page when the picture is a plain textured surface', () => {
     const { gray, rgba } = rgbScene(w, h, (x, y) => {
       const v = 120 + 30 * Math.sin(x / 9) * Math.cos(y / 11)

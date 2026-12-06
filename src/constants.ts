@@ -30,5 +30,8 @@ export const QUALITY: Record<QualityId, { label: string; hint: string; maxEdge: 
   small: { label: 'Small', hint: 'Fastest upload', maxEdge: 1400, jpeg: 62 },
 }
 
+// Text recognition always detects English and Hindi automatically; there is no user setting for it.
+export const OCR_LANGUAGE = 'auto' as const
+
 export const MAX_PAGES = 60
 export const WORKING_EDGE = 2600

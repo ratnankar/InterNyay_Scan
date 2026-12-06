@@ -20,7 +20,7 @@ export async function renderPage(_p: PageParams, _maxEdge: number, _q: number): 
 export async function renderToFile(..._args: unknown[]): Promise<{ uri: string; width: number; height: number }> {
   throw new Error(UNSUPPORTED)
 }
-export async function detectQuad(_uri: string): Promise<Quad | null> {
+export async function detectQuad(_uri: string, _size?: { width: number; height: number }): Promise<Quad | null> {
   return null
 }
 export async function detectQuadCached(_uri: string, _size: { width: number; height: number }): Promise<Quad | null> {

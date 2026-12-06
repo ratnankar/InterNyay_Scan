@@ -12,7 +12,7 @@ import { recognizeImage } from '@/ocr/recognize'
 import { type PickWord, joinWords, orderWords } from '@/ocr/select'
 import { draftDir } from '@/pipeline/importPages'
 import { useDraft } from '@/store/draft'
-import { useSettings } from '@/store/settings'
+import { OCR_LANGUAGE } from '@/constants'
 import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
 import { success, tap } from '@/utils/haptics'
 
@@ -61,7 +61,7 @@ export default function OcrScreen() {
   const pages = useDraft((s) => s.pages)
   const sessionId = useDraft((s) => s.sessionId)
   const draftText = useDraft((s) => s.text)
-  const language = useSettings((s) => s.language)
+  const language = OCR_LANGUAGE
 
   const mode = source === 'draft' ? 'text' : docId ? 'doc' : pick ? 'pick' : 'pages'
   const [scope, setScope] = useState<Scope>('page')

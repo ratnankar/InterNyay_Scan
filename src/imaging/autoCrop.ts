@@ -332,38 +332,30 @@ function refineQuad(q: Quad, gray: Uint8Array, width: number, height: number): Q
 
 type Candidate = { quad: Quad; score: number; map: Uint8Array }
 
+// Grow (dilate) or shrink (erode) a mask by `radius` pixels in every direction. Uses running sums, so the
+// time does not grow with the radius. Outside the picture counts as empty when growing and as full when shrinking.
 function morph(mask: Uint8Array, width: number, height: number, radius: number, grow: boolean): Uint8Array {
+  const span = radius * 2 + 1
   const horizontal = new Uint8Array(mask.length)
   const out = new Uint8Array(mask.length)
-  const target = grow ? 1 : 0
-  for (let y = 0; y < height; y++) {
-    const row = y * width
-    for (let x = 0; x < width; x++) {
-      let hit = !grow
-      for (let o = -radius; o <= radius; o++) {
-        const xx = x + o
-        const v = xx < 0 || xx >= width ? (grow ? 0 : 1) : mask[row + xx]
-        if (v === target) {
-          hit = grow
-          break
-        }
-      }
-      horizontal[row + x] = hit ? 1 : 0
+  const line = new Int32Array(Math.max(width, height) + 1)
+  const pass = (length: number, read: (i: number) => number, write: (i: number, v: number) => void) => {
+    line[0] = 0
+    for (let i = 0; i < length; i++) line[i + 1] = line[i] + read(i)
+    for (let i = 0; i < length; i++) {
+      const lo = Math.max(0, i - radius)
+      const hi = Math.min(length - 1, i + radius)
+      const ones = line[hi + 1] - line[lo]
+      if (grow) write(i, ones > 0 ? 1 : 0)
+      else write(i, ones + (span - (hi - lo + 1)) === span ? 1 : 0)
     }
   }
   for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      let hit = !grow
-      for (let o = -radius; o <= radius; o++) {
-        const yy = y + o
-        const v = yy < 0 || yy >= height ? (grow ? 0 : 1) : horizontal[yy * width + x]
-        if (v === target) {
-          hit = grow
-          break
-        }
-      }
-      out[y * width + x] = hit ? 1 : 0
-    }
+    const row = y * width
+    pass(width, (x) => mask[row + x], (x, v) => (horizontal[row + x] = v))
+  }
+  for (let x = 0; x < width; x++) {
+    pass(height, (y) => horizontal[y * width + x], (y, v) => (out[y * width + x] = v))
   }
   return out
 }
@@ -484,23 +476,28 @@ function backgroundDistance(rgba: ArrayLike<number>, width: number, height: numb
   return out
 }
 
-function gradientMagnitude(gray: Uint8Array, width: number, height: number): Float32Array {
+type Gradient = { gx: Float32Array; gy: Float32Array; mag: Float32Array }
+
+function gradients(gray: Uint8Array, width: number, height: number): Gradient {
+  const gx = new Float32Array(width * height)
+  const gy = new Float32Array(width * height)
   const mag = new Float32Array(width * height)
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
       const i = y * width + x
-      const gx =
-        gray[i - width + 1] + 2 * gray[i + 1] + gray[i + width + 1] - gray[i - width - 1] - 2 * gray[i - 1] - gray[i + width - 1]
-      const gy =
-        gray[i + width - 1] + 2 * gray[i + width] + gray[i + width + 1] - gray[i - width - 1] - 2 * gray[i - width] - gray[i - width + 1]
-      mag[i] = Math.sqrt(gx * gx + gy * gy) / 4
+      const dx =
+        (gray[i - width + 1] + 2 * gray[i + 1] + gray[i + width + 1] - gray[i - width - 1] - 2 * gray[i - 1] - gray[i + width - 1]) / 4
+      const dy =
+        (gray[i + width - 1] + 2 * gray[i + width] + gray[i + width + 1] - gray[i - width - 1] - 2 * gray[i - width] - gray[i - width + 1]) / 4
+      gx[i] = dx
+      gy[i] = dy
+      mag[i] = Math.sqrt(dx * dx + dy * dy)
     }
   }
-  return mag
+  return { gx, gy, mag }
 }
 
-function edgeEnclosedMask(gray: Uint8Array, width: number, height: number): Uint8Array | null {
-  const mag = gradientMagnitude(gray, width, height)
+function edgeEnclosedMask(mag: Float32Array, width: number, height: number): Uint8Array | null {
   const hist = new Uint32Array(256)
   for (let i = 0; i < mag.length; i++) hist[Math.min(255, Math.round(mag[i]))]++
   let acc = 0
@@ -581,34 +578,264 @@ function thresholdMask(values: Uint8Array, threshold: number, bright: boolean): 
   return mask
 }
 
-export function findDocumentQuad(gray: Uint8Array, width: number, height: number, fast = false, rgba?: ArrayLike<number>): Quad | null {
-  const base = otsuThreshold(gray)
-  const jobs: { map: Uint8Array; mask: Uint8Array }[] = [
-    { map: gray, mask: thresholdMask(gray, base, true) },
-    { map: gray, mask: thresholdMask(gray, base, false) },
-  ]
-  if (!fast) {
-    jobs.push({ map: gray, mask: thresholdMask(gray, base - 16, true) }, { map: gray, mask: thresholdMask(gray, base + 16, true) })
-  }
-  if (rgba && rgba.length >= width * height * 4) {
-    const distance = backgroundDistance(rgba, width, height)
-    const split = midpointSplit(distance)
-    if (split.gap >= 24) jobs.push({ map: distance, mask: thresholdMask(distance, split.threshold, true) })
-  }
-  let best: Candidate | null = null
-  for (const job of jobs) {
-    const found = evaluate(job.map, width, height, job.mask, !fast)
-    if (found && (!best || found.score > best.score)) best = found
-  }
-  if (!fast && (!best || best.score < 0.6)) {
-    const enclosed = edgeEnclosedMask(gray, width, height)
-    if (enclosed) {
-      const found = evaluate(gray, width, height, enclosed, true)
-      if (found && (!best || found.score > best.score)) best = found
+// ---- Finding the page from straight edges -------------------------------------------------------------
+// Colour thresholds fail when the page and the table are almost the same shade (white paper on a white
+// desk). Page edges are still there, only faint, so this looks for long straight edges instead: every edge
+// pixel votes for the lines it could lie on (a Hough transform that also knows which way the page is), the
+// strongest lines are combined into four-sided shapes, and the shape whose four sides are best backed by
+// real edges wins.
+
+const PHI_BINS = 180
+const PHI_STEP = (Math.PI * 2) / PHI_BINS
+const COS = Float32Array.from({ length: PHI_BINS }, (_, b) => Math.cos(b * PHI_STEP))
+const SIN = Float32Array.from({ length: PHI_BINS }, (_, b) => Math.sin(b * PHI_STEP))
+
+// An edge line: the points p with p . (cos phi, sin phi) = rho. The page lies on the side the normal points to.
+type EdgeLine = { phi: number; rho: number; votes: number }
+
+function houghLines(grad: Gradient, width: number, height: number, sign: 1 | -1, limit: number): EdgeLine[] {
+  const { gx, gy, mag } = grad
+  const diag = Math.ceil(Math.hypot(width, height))
+  const rhoBins = diag * 2 + 1
+  const acc = new Float32Array(PHI_BINS * rhoBins)
+  let top = 0
+  for (let y = 2; y < height - 2; y++) {
+    for (let x = 2; x < width - 2; x++) {
+      const i = y * width + x
+      const m = mag[i]
+      if (m < 3.5) continue
+      const ux = (sign * gx[i]) / m
+      const uy = (sign * gy[i]) / m
+      // Thin edges to one pixel: keep only the strongest pixel across the edge.
+      const ox = Math.round(ux)
+      const oy = Math.round(uy)
+      if (mag[i + oy * width + ox] > m || mag[i - oy * width - ox] >= m) continue
+      let b0 = Math.round(Math.atan2(uy, ux) / PHI_STEP)
+      if (b0 < 0) b0 += PHI_BINS
+      const w = Math.min(m, 20)
+      for (let db = -3; db <= 3; db++) {
+        const b = (b0 + db + PHI_BINS) % PHI_BINS
+        const r = Math.round(x * COS[b] + y * SIN[b]) + diag
+        const k = b * rhoBins + r
+        acc[k] += w * (1 - Math.abs(db) / 4)
+        if (acc[k] > top) top = acc[k]
+      }
     }
   }
-  if (!best || best.score < 0.4) return null
-  const refined = refineQuad(best.quad, best.map, width, height)
+  if (top <= 0) return []
+  const floor = Math.max(top * 0.08, 150)
+  const found: EdgeLine[] = []
+  for (let b = 0; b < PHI_BINS; b++) {
+    for (let r = 2; r < rhoBins - 2; r++) {
+      const v = acc[b * rhoBins + r]
+      if (v < floor) continue
+      // Local maximum among close angles and distances.
+      let isPeak = true
+      for (let db = -2; db <= 2 && isPeak; db++) {
+        const row = ((b + db + PHI_BINS) % PHI_BINS) * rhoBins
+        for (let dr = -3; dr <= 3; dr++) {
+          const o = acc[row + r + dr]
+          if (o > v || (o === v && (db < 0 || (db === 0 && dr < 0)))) {
+            isPeak = false
+            break
+          }
+        }
+      }
+      if (isPeak) found.push({ phi: b * PHI_STEP, rho: r - diag, votes: v })
+    }
+  }
+  found.sort((p, q) => q.votes - p.votes)
+  const kept: EdgeLine[] = []
+  for (const f of found) {
+    let near = false
+    for (const k of kept) {
+      let da = Math.abs(f.phi - k.phi)
+      if (da > Math.PI) da = Math.PI * 2 - da
+      if (da < 0.14 && Math.abs(f.rho - k.rho) < 9) {
+        near = true
+        break
+      }
+    }
+    if (!near) kept.push(f)
+    if (kept.length >= limit) break
+  }
+  return kept
+}
+
+function lineCorner(a: EdgeLine, b: EdgeLine): Point | null {
+  const pa = { x: Math.cos(a.phi) * a.rho, y: Math.sin(a.phi) * a.rho }
+  const pb = { x: Math.cos(b.phi) * b.rho, y: Math.sin(b.phi) * b.rho }
+  return intersect(pa, { x: pa.x - Math.sin(a.phi), y: pa.y + Math.cos(a.phi) }, pb, { x: pb.x - Math.sin(b.phi), y: pb.y + Math.cos(b.phi) })
+}
+
+// A candidate line walked from end to end in steps of two pixels, remembering for every step whether a real
+// edge (facing the way the line says) is there. Running totals make "how much of this stretch is edge?" a
+// constant-time question, which is what lets many four-line combinations be tried cheaply.
+type LineTrace = {
+  line: EdgeLine
+  hits: Int32Array
+  seen: Int32Array
+  run: number
+  sx: number
+  sy: number
+}
+
+function traceLine(grad: Gradient, width: number, height: number, line: EdgeLine, sign: 1 | -1): LineTrace {
+  const nx = Math.cos(line.phi)
+  const ny = Math.sin(line.phi)
+  const reach = Math.ceil(Math.hypot(width, height))
+  const sx = nx * line.rho + ny * reach
+  const sy = ny * line.rho - nx * reach
+  const hits = new Int32Array(reach + 2)
+  const seen = new Int32Array(reach + 2)
+  let run = 0
+  let start = -1
+  let last = -1
+  let gap = 0
+  for (let u = 0; u <= reach; u++) {
+    const x = sx - ny * u * 2
+    const y = sy + nx * u * 2
+    let hit = 0
+    let inFrame = 0
+    if (x >= 3 && y >= 3 && x <= width - 4 && y <= height - 4) {
+      inFrame = 1
+      for (let o = -2; o <= 2; o++) {
+        const i = Math.round(y + ny * o) * width + Math.round(x + nx * o)
+        if (sign * (grad.gx[i] * nx + grad.gy[i] * ny) >= 2.5) {
+          hit = 1
+          break
+        }
+      }
+      if (hit) {
+        if (start < 0) start = u
+        last = u
+        gap = 0
+      } else if (start >= 0 && ++gap > 2) {
+        run = Math.max(run, (last - start) * 2)
+        start = -1
+        gap = 0
+      }
+    }
+    hits[u + 1] = hits[u] + hit
+    seen[u + 1] = seen[u] + inFrame
+  }
+  if (start >= 0) run = Math.max(run, (last - start) * 2)
+  return { line, hits, seen, run, sx, sy }
+}
+
+// Share of the stretch p..q of a traced line that has a real edge on it (0 when mostly outside the picture).
+function stretchSupport(t: LineTrace, p: Point, q: Point): number {
+  const nx = Math.cos(t.line.phi)
+  const ny = Math.sin(t.line.phi)
+  const at = (pt: Point) => Math.round(((pt.x - t.sx) * -ny + (pt.y - t.sy) * nx) / 2)
+  let from = at(p)
+  let to = at(q)
+  if (from > to) [from, to] = [to, from]
+  from = Math.max(0, from)
+  to = Math.min(t.hits.length - 2, to)
+  if (to - from < 4) return 0
+  const seen = t.seen[to + 1] - t.seen[from]
+  if (seen < (to - from + 1) * 0.4) return 0
+  return (t.hits[to + 1] - t.hits[from]) / seen
+}
+
+function bestQuadFromLines(grad: Gradient, width: number, height: number, sign: 1 | -1): Candidate | null {
+  const minRun = Math.min(width, height) * 0.2
+  const traced = houghLines(grad, width, height, sign, 60)
+    .map((line) => traceLine(grad, width, height, line, sign))
+    .filter((t) => t.run >= minRun)
+  if (traced.length < 4) return null
+  // Text rows give many long, parallel lines inside the page. Keep the longest ones overall, and in every
+  // 30 degree direction also the outermost long one, which is where a page edge sits.
+  const byRun = [...traced].sort((p, q) => q.run - p.run)
+  const chosen = new Set<LineTrace>(byRun.slice(0, 24))
+  for (let sector = 0; sector < 12; sector++) {
+    const inSector = traced.filter((t) => Math.floor(t.line.phi / (Math.PI / 6)) === sector)
+    if (inSector.length === 0) continue
+    const longest = Math.max(...inSector.map((t) => t.run))
+    let outer: LineTrace | null = null
+    for (const t of inSector) if (t.run >= longest * 0.6 && (!outer || t.line.rho < outer.line.rho)) outer = t
+    if (outer) chosen.add(outer)
+  }
+  const lines = [...chosen].sort((p, q) => p.line.phi - q.line.phi)
+  const n = lines.length
+  const frame = width * height
+  const gapOk = (from: number, to: number) => {
+    let g = to - from
+    if (g < 0) g += Math.PI * 2
+    return g > 0.7 && g < 2.45
+  }
+  let best: Candidate | null = null
+  for (let i = 0; i < n - 3; i++) {
+    for (let j = i + 1; j < n - 2; j++) {
+      if (!gapOk(lines[i].line.phi, lines[j].line.phi)) continue
+      for (let k = j + 1; k < n - 1; k++) {
+        if (!gapOk(lines[j].line.phi, lines[k].line.phi)) continue
+        for (let l = k + 1; l < n; l++) {
+          if (!gapOk(lines[k].line.phi, lines[l].line.phi) || !gapOk(lines[l].line.phi, lines[i].line.phi)) continue
+          const set = [lines[i], lines[j], lines[k], lines[l]]
+          // Corner c joins line c and line c+1.
+          const corners: Point[] = []
+          for (let c = 0; c < 4; c++) {
+            const p = lineCorner(set[c].line, set[(c + 1) % 4].line)
+            if (!p || p.x < -width * 0.06 || p.x > width * 1.06 || p.y < -height * 0.06 || p.y > height * 1.06) break
+            corners.push(p)
+          }
+          if (corners.length < 4) continue
+          const quad = orderQuad(corners)
+          if (!validQuad(quad)) continue
+          const area = polygonArea(quad)
+          if (area < frame * 0.15 || area > frame * 0.985) continue
+          // Line c runs between corner c-1 and corner c.
+          let product = 1
+          for (let c = 0; c < 4; c++) product *= Math.max(0.05, stretchSupport(set[c], corners[(c + 3) % 4], corners[c]))
+          const support = Math.pow(product, 0.25)
+          const score = support * (0.75 + 0.25 * Math.sqrt(area / frame)) * quadAspectFactor(quad)
+          if (!best || score > best.score) best = { quad, score, map: new Uint8Array(0) }
+        }
+      }
+    }
+  }
+  return best
+}
+
+export function findDocumentQuad(gray: Uint8Array, width: number, height: number, fast = false, rgba?: ArrayLike<number>): Quad | null {
+  // Good enough to stop looking: a clear page found by the first, cheapest tries.
+  const GOOD = 0.9
+  const state: { best: Candidate | null } = { best: null }
+  const take = (found: Candidate | null) => {
+    if (found && (!state.best || found.score > state.best.score)) state.best = found
+  }
+  const bestScore = () => state.best?.score ?? 0
+  const run = (map: Uint8Array, mask: Uint8Array) => take(evaluate(map, width, height, mask, !fast))
+
+  const base = otsuThreshold(gray)
+  run(gray, thresholdMask(gray, base, true))
+  if (bestScore() < GOOD) run(gray, thresholdMask(gray, base, false))
+  if (rgba && rgba.length >= width * height * 4 && bestScore() < GOOD) {
+    const distance = backgroundDistance(rgba, width, height)
+    const split = midpointSplit(distance)
+    if (split.gap >= 24) run(distance, thresholdMask(distance, split.threshold, true))
+  }
+  if (!fast && bestScore() < GOOD) {
+    run(gray, thresholdMask(gray, base - 16, true))
+    run(gray, thresholdMask(gray, base + 16, true))
+  }
+
+  let grad: Gradient | null = null
+  const edges = () => (grad ??= gradients(gray, width, height))
+  if (bestScore() < 0.8) {
+    // Faint edges: the page and what it lies on are nearly the same shade.
+    const byEdges = bestQuadFromLines(edges(), width, height, 1)
+    if (byEdges && byEdges.score >= 0.5 && byEdges.score > bestScore()) state.best = { ...byEdges, map: gray }
+  }
+  if (!fast && bestScore() < 0.6) {
+    const enclosed = edgeEnclosedMask(edges().mag, width, height)
+    if (enclosed) take(evaluate(gray, width, height, enclosed, true))
+  }
+  const chosen = state.best
+  if (!chosen || chosen.score < 0.4) return null
+  const refined = refineQuad(chosen.quad, chosen.map, width, height)
   const maxX = width - 1
   const maxY = height - 1
   return refined.map((p) => ({ x: Math.min(maxX, Math.max(0, p.x)), y: Math.min(maxY, Math.max(0, p.y)) })) as Quad

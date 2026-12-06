@@ -4,7 +4,6 @@ import { Avatar, Button, Card, Screen, Segmented } from '@/components/ui'
 import { QUALITY, type QualityId } from '@/constants'
 import { clearAllDrafts } from '@/pipeline/importPages'
 import { clearExports } from '@/pdf/localPdf'
-import type { OcrLanguage } from '@/ocr/types'
 import { useSession } from '@/store/session'
 import { useSettings } from '@/store/settings'
 import { type Theme, type ThemeMode, space, useStyles, useTheme } from '@/theme'
@@ -16,7 +15,7 @@ export default function Profile() {
   const styles = useStyles(makeStyles)
   const user = useSession((s) => s.user)
   const signOut = useSession((s) => s.signOut)
-  const { language, quality, theme, setLanguage, setQuality, setTheme } = useSettings()
+  const { quality, theme, setQuality, setTheme } = useSettings()
   const { waiting } = usePendingRows()
 
   const confirmSignOut = () => {
@@ -76,20 +75,6 @@ export default function Profile() {
 
         <Text style={[type.heading, styles.section]}>Scan settings</Text>
         <Card style={styles.settings}>
-          <View style={styles.setting}>
-            <Text style={type.label}>Text recognition language</Text>
-            <Segmented<OcrLanguage>
-              value={language}
-              onChange={setLanguage}
-              options={[
-                { id: 'auto', label: 'Auto' },
-                { id: 'en', label: 'English' },
-                { id: 'hi', label: 'Hindi' },
-              ]}
-            />
-            <Text style={type.caption}>Text is read on this device. Pages are not sent anywhere for recognition.</Text>
-          </View>
-          <View style={styles.divider} />
           <View style={styles.setting}>
             <Text style={type.label}>PDF quality</Text>
             <Segmented<QualityId>

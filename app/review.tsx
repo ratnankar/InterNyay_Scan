@@ -5,7 +5,7 @@ import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, 
 import { useCases, useClients } from '@/api/queries'
 import { PickerSheet } from '@/components/Sheet'
 import { Banner, Button, Card, Field, Header, Pill, ProgressBar, Row, Screen, SearchBar, Segmented } from '@/components/ui'
-import { ALL_CATEGORIES, QUALITY, type QualityId } from '@/constants'
+import { ALL_CATEGORIES, OCR_LANGUAGE, QUALITY, type QualityId } from '@/constants'
 import { buildLocalPdf, previewPdf, sharePdf } from '@/pdf/localPdf'
 import { joinPageText, prepareDraft, type PrepareProgress } from '@/pipeline/prepare'
 import { startScan } from '@/pipeline/useScanFlow'
@@ -26,7 +26,8 @@ export default function Review() {
   const { colors, type } = useTheme()
   const styles = useStyles(makeStyles)
   const draft = useDraft()
-  const { quality, language, setQuality } = useSettings()
+  const { quality, setQuality } = useSettings()
+  const language = OCR_LANGUAGE
   const [stage, setStage] = useState<PrepareProgress | null>(null)
   const [prepError, setPrepError] = useState<string | null>(null)
   const [sheet, setSheet] = useState<SheetName>(null)
@@ -69,7 +70,7 @@ export default function Review() {
       setStage(null)
       setTick((t) => t + 1)
     }
-  }, [draft.pages, draft.sessionId, draft.ocrEnabled, quality, language])
+  }, [draft.pages, draft.sessionId, draft.ocrEnabled, quality])
 
   useEffect(() => {
     if (!prepared && !running.current && !prepError && !done && !locked) void prepare()

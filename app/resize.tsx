@@ -2,7 +2,7 @@ import { Feather } from '@expo/vector-icons'
 import Slider from '@react-native-community/slider'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Image, type LayoutChangeEvent, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Image, type LayoutChangeEvent, PanResponder, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import { Button, Header, Screen } from '@/components/ui'
 import { orientedSize } from '@/imaging/marks'
 import { MAX_PHOTO_SCALE, MIN_PHOTO_SCALE, PAGE_SIZES, clampPhoto, isCustom, pageSizeRatio, type PageSizeId, type PhotoPlace } from '@/imaging/pageSizes'
@@ -21,6 +21,7 @@ export default function Resize() {
   // The paper is one of the standard sizes. Fingers change the photo on it, not the paper.
   const [choice, setChoice] = useState<PageSizeId>(page && !isCustom(page.pageSize) ? page.pageSize : 'auto')
   const [photo, setPhoto] = useState<PhotoPlace>(clampPhoto(page?.photoScale ?? 1, page?.photoX ?? 0, page?.photoY ?? 0))
+  const [applyAll, setApplyAll] = useState(false)
   const [box, setBox] = useState({ w: 0, h: 0 })
   const latest = useRef({ photo, sheetW: 1, sheetH: 1 })
 
@@ -90,7 +91,9 @@ export default function Resize() {
   }
 
   const apply = () => {
-    useDraft.getState().applyToAll({ pageSize: choice, photoScale: photo.scale, photoX: photo.x, photoY: photo.y })
+    const change = { pageSize: choice, photoScale: photo.scale, photoX: photo.x, photoY: photo.y }
+    if (applyAll) useDraft.getState().applyToAll(change)
+    else useDraft.getState().updatePage(page.id, change)
     router.back()
   }
 
@@ -129,8 +132,13 @@ export default function Resize() {
       </View>
       <Text style={[type.small, styles.note]}>
         Pinch with two fingers to make the photo bigger or smaller, and drag with one finger to move it on the paper.
-        {count > 1 ? ` Applies to all ${count} pages.` : ''}
       </Text>
+      {count > 1 ? (
+        <View style={styles.applyAll}>
+          <Text style={[type.small, styles.applyText]}>{`Apply to all ${count} pages`}</Text>
+          <Switch value={applyAll} onValueChange={setApplyAll} trackColor={{ true: colors.bar }} accessibilityLabel="Apply to all pages" />
+        </View>
+      ) : null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.options} style={styles.optionScroll}>
         {PAGE_SIZES.map((o) => {
           const on = o.id === choice
@@ -165,6 +173,8 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   sheet: { backgroundColor: colors.white, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', shadowColor: '#14202E', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3 },
   image: { width: '100%', height: '100%' },
   note: { paddingHorizontal: space.lg, paddingTop: space.md },
+  applyAll: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingTop: space.xs },
+  applyText: { flex: 1 },
   optionScroll: { flexGrow: 0 },
   options: { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
   option: { width: 92, minHeight: 84, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 6, borderWidth: 2, borderColor: 'transparent' },

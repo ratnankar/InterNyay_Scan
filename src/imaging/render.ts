@@ -532,6 +532,9 @@ function quadFromImage(image: SkImage, edge: number, fast: boolean): Quad | null
   return scaleQuad(quad, image.width() / sw, image.height() / sh)
 }
 
+// Page edges are looked for on a picture this many pixels wide. Small is much quicker and finds the same page.
+const DETECT_EDGE = 300
+
 const nextTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 function dropTemp(uri: string) {
@@ -547,19 +550,19 @@ function dropTemp(uri: string) {
 // first shrunk by the phone's own image code, which is far quicker than opening it at full size.
 async function detectFresh(uri: string, size?: { width: number; height: number }): Promise<Quad | null> {
   await nextTurn()
-  if (!size || cache.has(uri)) return quadFromImage(await loadImage(uri), 420, false)
-  const shrunk = await ImageManipulator.manipulateAsync(uri, [{ resize: { width: 480 } }], { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG })
+  if (!size || cache.has(uri)) return quadFromImage(await loadImage(uri), DETECT_EDGE, false)
+  const shrunk = await ImageManipulator.manipulateAsync(uri, [{ resize: { width: DETECT_EDGE + 60 } }], { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG })
   try {
     const image = await loadImage(shrunk.uri, false)
-    const found = quadFromImage(image, 420, false)
+    const found = quadFromImage(image, DETECT_EDGE, false)
     return found ? scaleQuad(found, size.width / image.width(), size.height / image.height()) : null
   } finally {
     dropTemp(shrunk.uri)
   }
 }
 
-export async function detectQuad(uri: string): Promise<Quad | null> {
-  return detectFresh(uri)
+export async function detectQuad(uri: string, size?: { width: number; height: number }): Promise<Quad | null> {
+  return detectFresh(uri, size)
 }
 
 // Edge detection is remembered per photo, so the Crop screen's Auto button answers at once when the
@@ -580,7 +583,7 @@ export function rememberQuad(uri: string, quad: Quad | null) {
   detections.set(uri, Promise.resolve(quad))
 }
 
-const LIVE_EDGE = 320
+const LIVE_EDGE = 240
 
 // One look at a still from the camera: the page outline (in pixels of the returned size) or null.
 export async function detectLive(uri: string): Promise<{ quad: Quad | null; width: number; height: number }> {
