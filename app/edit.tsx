@@ -1,6 +1,6 @@
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons'
 import Slider from '@react-native-community/slider'
-import { router } from 'expo-router'
+import { router, useNavigation } from 'expo-router'
 import { useEffect, useState, type ComponentProps } from 'react'
 import { ActivityIndicator, Alert, FlatList, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import { ActionSheet, type ActionItem } from '@/components/Sheet'
@@ -84,9 +84,11 @@ export default function Edit() {
   const [saveOpen, setSaveOpen] = useState(false)
   const [sliding, setSliding] = useState<{ b: number; c: number } | null>(null)
 
+  const navigation = useNavigation()
+
   useEffect(() => {
-    if (pages.length === 0) router.back()
-  }, [pages.length])
+    if (pages.length === 0 && navigation.isFocused()) router.back()
+  }, [pages.length, navigation])
 
   useEffect(() => {
     setSliding(null)
@@ -287,7 +289,7 @@ export default function Edit() {
         <Pressable
           onPress={() => {
             tap()
-            router.push('/camera')
+            router.push({ pathname: '/camera', params: { append: '1' } })
           }}
           accessibilityRole="button"
           accessibilityLabel="Keep scanning"
@@ -323,7 +325,7 @@ export default function Edit() {
             accessibilityLabel="More save options"
             style={({ pressed }) => [styles.saveMore, pressed && styles.toolPressed]}
           >
-            <Feather name="chevron-up" size={22} color={colors.white} />
+            <Feather name="chevron-up" size={22} color={colors.onPrimary} />
           </Pressable>
         </View>
       </View>
@@ -348,16 +350,16 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   applyAll: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   toolScroll: { flexGrow: 0, flexShrink: 0, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   tools: { gap: space.xs, paddingHorizontal: space.sm, paddingVertical: space.sm },
-  tool: { alignItems: 'center', justifyContent: 'center', gap: 4, minWidth: 68, minHeight: hit + 8, borderRadius: radius.md, paddingHorizontal: 6 },
+  tool: { alignItems: 'center', justifyContent: 'center', gap: 2, minWidth: 60, minHeight: hit + 4, borderRadius: radius.md, paddingHorizontal: 6 },
   bottom: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingBottom: space.md, paddingTop: space.xs },
-  keep: { flex: 1, minHeight: 50, borderRadius: radius.pill, borderWidth: 2, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
+  keep: { flex: 1, minHeight: 46, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
   keepText: { fontFamily: fonts.sansSemi, fontSize: 15, color: colors.ink },
-  shareBtn: { width: 50, height: 50, borderRadius: 25, borderWidth: 2, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
-  save: { flex: 1.3, minHeight: 50, borderRadius: radius.pill, backgroundColor: colors.bar, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' },
-  saveMain: { flex: 1, minHeight: 50, alignItems: 'center', justifyContent: 'center' },
-  saveText: { fontFamily: fonts.sansSemi, fontSize: 15, color: colors.white },
-  saveDivider: { width: StyleSheet.hairlineWidth, height: 26, backgroundColor: colors.onBar },
-  saveMore: { width: 46, minHeight: 50, alignItems: 'center', justifyContent: 'center' },
+  shareBtn: { width: 46, height: 46, borderRadius: 23, borderWidth: 1, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
+  save: { flex: 1.3, minHeight: 46, borderRadius: radius.pill, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', overflow: 'hidden' },
+  saveMain: { flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center' },
+  saveText: { fontFamily: fonts.sansSemi, fontSize: 15, color: colors.onPrimary },
+  saveDivider: { width: StyleSheet.hairlineWidth, height: 26, backgroundColor: colors.onPrimary, opacity: 0.4 },
+  saveMore: { width: 44, minHeight: 46, alignItems: 'center', justifyContent: 'center' },
   toolActive: { backgroundColor: colors.barTint },
   toolPressed: { opacity: 0.6 },
   toolLabel: { fontFamily: fonts.sansMedium, fontSize: 11, maxWidth: 76 },
@@ -365,7 +367,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   strip: { gap: space.sm, paddingHorizontal: space.lg },
   move: { flexDirection: 'row', paddingRight: space.sm },
   moveBtn: { width: hit, height: hit, alignItems: 'center', justifyContent: 'center' },
-  thumb: { width: 56, height: 74, borderRadius: radius.sm, overflow: 'hidden', borderWidth: 2, borderColor: 'transparent', backgroundColor: colors.line },
+  thumb: { width: 56, height: 74, overflow: 'hidden', borderWidth: 2, borderColor: 'transparent', backgroundColor: colors.line },
   thumbSelected: { borderColor: colors.bar },
   thumbImage: { width: '100%', height: '100%' },
   thumbBadge: { position: 'absolute', bottom: 2, left: 2, backgroundColor: colors.navy, borderRadius: 8, minWidth: 16, height: 16, alignItems: 'center', justifyContent: 'center' },

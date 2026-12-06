@@ -13,6 +13,7 @@ import {
   PEN_COLORS,
   TEXT_COLORS,
   clamp01,
+  curveOps,
   orientedSize,
   shortEdge,
   simplifyPoints,
@@ -21,6 +22,7 @@ import {
   type StrokeKind,
   type TextBox,
 } from '@/imaging/marks'
+import { lensScale, type Rect as LensRect } from '@/imaging/magnify'
 import { measureText } from '@/imaging/render'
 import { usePreview } from '@/imaging/usePreview'
 import type { EditPage } from '@/pipeline/types'
@@ -35,12 +37,15 @@ type Rect = { x: number; y: number; w: number; h: number }
 
 const LOUPE = 132
 const LOUPE_ZOOM = 2.5
+const MAX_ZOOM = 6
+const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(1, z))
+type View2D = { z: number; x: number; y: number }
 const MODES: Mode[] = ['markup', 'magic', 'cleanup', 'text']
 const TITLES: Record<Mode, string> = { markup: 'Markup', magic: 'Magic eraser', cleanup: 'Cleanup', text: 'Add text' }
 const HINTS: Record<Mode, string> = {
-  markup: 'Draw on the page with a pen or highlighter.',
-  magic: 'Paint over a stain, mark or signature. It is filled in with the paper around it.',
-  cleanup: 'Paint over anything you want wiped to clean white.',
+  markup: 'Draw on the page with a pen or highlighter. Pinch with two fingers to zoom in.',
+  magic: 'Paint over a stain, mark or signature. Only the ink under the brush is replaced, with the paper around it. Pinch with two fingers to zoom in and move the page for exact work.',
+  cleanup: 'Paint over anything you want wiped to clean white. Pinch with two fingers to zoom in and move the page.',
   text: 'Tap Add text, type your words, then drag the box wherever you want it on the page.',
 }
 
@@ -159,14 +164,17 @@ function TextFrame({ rect, selected, onSelect, onMove, onScale }: { rect: Rect; 
 
 function livePath(points: number[]) {
   const b = Skia.PathBuilder.Make()
-  b.moveTo(points[0], points[1])
-  for (let i = 2; i + 1 < points.length; i += 2) b.lineTo(points[i], points[i + 1])
+  for (const { op, v } of curveOps(points)) {
+    if (op === 'M') b.moveTo(v[0], v[1])
+    else if (op === 'L') b.lineTo(v[0], v[1])
+    else b.quadTo(v[0], v[1], v[2], v[3])
+  }
   return b.build()
 }
 
 function liveStyle(kind: StrokeKind, color: string): { color: string; opacity: number; blend?: 'multiply' } {
   if (kind === 'highlight') return { color, opacity: 0.45, blend: 'multiply' }
-  if (kind === 'magic') return { color: '#1D4E89', opacity: 0.35 }
+  if (kind === 'magic') return { color: '#16386F', opacity: 0.35 }
   if (kind === 'clean') return { color: '#8A96A3', opacity: 0.45 }
   return { color, opacity: 1 }
 }
@@ -181,12 +189,14 @@ export default function Annotate() {
   const [strokes, setStrokes] = useState<Stroke[]>(page?.strokes ?? [])
   const [texts, setTexts] = useState<TextBox[]>(page?.texts ?? [])
   const [history, setHistory] = useState<Snapshot[]>([])
+  const [future, setFuture] = useState<Snapshot[]>([])
   const [edit, setEdit] = useState(0)
   const [pending, setPending] = useState<{ n: number; stroke: Stroke }[]>([])
   const [live, setLive] = useState<number[]>([])
   const [touch, setTouch] = useState<{ x: number; y: number } | null>(null)
   const [box, setBox] = useState({ w: 0, h: 0 })
   const [shownRev, setShownRev] = useState(-1)
+  const [view, setView] = useState<View2D>({ z: 1, x: 0, y: 0 })
 
   const [tool, setTool] = useState<'pen' | 'highlight'>('pen')
   const [penColor, setPenColor] = useState(PEN_COLORS[1])
@@ -209,10 +219,11 @@ export default function Annotate() {
 
   // The editor previews the page without a paper size so that screen positions map straight onto the content.
   const working: EditPage | undefined = useMemo(
-    () => (page ? { ...page, strokes, texts, pageSize: 'auto', rev: edit } : undefined),
+    () => (page ? { ...page, strokes, texts, pageSize: 'auto', photoScale: 1, photoX: 0, photoY: 0, rev: edit } : undefined),
     [page, strokes, texts, edit],
   )
-  const preview = usePreview(working, 1400, 60, `ann${page?.rev ?? 0}`)
+  // Zoomed in, the picture is drawn larger so it stays sharp.
+  const preview = usePreview(working, view.z > 1.6 ? 2400 : 1400, 60, `ann${page?.rev ?? 0}`)
 
   const kind: StrokeKind = mode === 'magic' ? 'magic' : mode === 'cleanup' ? 'clean' : tool === 'highlight' ? 'highlight' : 'pen'
   const brush = {
@@ -221,12 +232,13 @@ export default function Annotate() {
     width: mode === 'markup' ? (tool === 'highlight' ? hlWidth : penWidth) : eraseWidth,
   }
 
-  const state = useRef({ strokes, texts, edit, brush, rect, mode })
-  state.current = { strokes, texts, edit, brush, rect, mode }
+  const state = useRef({ strokes, texts, edit, brush, rect, mode, view, box })
+  state.current = { strokes, texts, edit, brush, rect, mode, view, box }
 
   const commit = (next: Snapshot, added?: Stroke) => {
     const cur = state.current
     setHistory((h) => [...h, { strokes: cur.strokes, texts: cur.texts }])
+    setFuture([])
     setStrokes(next.strokes)
     setTexts(next.texts)
     const n = cur.edit + 1
@@ -251,26 +263,61 @@ export default function Annotate() {
     return () => sub.remove()
   }, [])
 
+  // One finger paints. Two fingers zoom and move the page; a stroke that was started is dropped.
   const responder = useMemo(() => {
     let origin = { x: 0, y: 0 }
+    let stage = { x: 0, y: 0 }
     let points: number[] = []
+    let pinch: { d0: number; view0: View2D; cx: number; cy: number } | null = null
     const toNorm = (dx: number, dy: number) => {
-      const r = state.current.rect
+      const { rect: r, view: v } = state.current
       if (r.w === 0 || r.h === 0) return null
-      return { x: clamp01((origin.x + dx - r.x) / r.w), y: clamp01((origin.y + dy - r.y) / r.h) }
+      const cx = (origin.x + dx - v.x) / v.z
+      const cy = (origin.y + dy - v.y) / v.z
+      return { x: clamp01((cx - r.x) / r.w), y: clamp01((cy - r.y) / r.h) }
     }
+    const spread = (t: readonly { pageX: number; pageY: number }[]) => Math.max(1, Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY))
     return PanResponder.create({
       onStartShouldSetPanResponder: () => state.current.mode !== 'text',
       onMoveShouldSetPanResponder: () => state.current.mode !== 'text',
+      onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (e) => {
-        origin = { x: e.nativeEvent.locationX, y: e.nativeEvent.locationY }
+        const t = e.nativeEvent.touches[0] ?? e.nativeEvent
+        // The stage is the touched view, so page position minus position in the view is its corner on screen.
+        stage = { x: t.pageX - t.locationX, y: t.pageY - t.locationY }
+        origin = { x: t.locationX, y: t.locationY }
+        pinch = null
+        if (e.nativeEvent.touches.length >= 2) {
+          points = []
+          return
+        }
         const p = toNorm(0, 0)
         points = p ? [p.x, p.y] : []
         const r = state.current.rect
         setLive(p ? [r.x + p.x * r.w, r.y + p.y * r.h] : [])
         setTouch(origin)
       },
-      onPanResponderMove: (_, g) => {
+      onPanResponderMove: (e, g) => {
+        const t = e.nativeEvent.touches
+        if (t.length >= 2) {
+          const mid = { x: (t[0].pageX + t[1].pageX) / 2 - stage.x, y: (t[0].pageY + t[1].pageY) / 2 - stage.y }
+          if (!pinch) {
+            points = []
+            setLive([])
+            setTouch(null)
+            const v = state.current.view
+            pinch = { d0: spread(t), view0: v, cx: (mid.x - v.x) / v.z, cy: (mid.y - v.y) / v.z }
+          }
+          const z = clampZoom(pinch.view0.z * (spread(t) / pinch.d0))
+          const { w, h } = state.current.box
+          setView({
+            z,
+            x: Math.min(0, Math.max(w * (1 - z), mid.x - pinch.cx * z)),
+            y: Math.min(0, Math.max(h * (1 - z), mid.y - pinch.cy * z)),
+          })
+          return
+        }
+        if (pinch) return
         setTouch({ x: origin.x + g.dx, y: origin.y + g.dy })
         const p = toNorm(g.dx, g.dy)
         if (!p || points.length === 0) return
@@ -281,7 +328,12 @@ export default function Annotate() {
       onPanResponderRelease: () => {
         setLive([])
         setTouch(null)
-        if (points.length < 2) return
+        const wasPinch = pinch !== null
+        pinch = null
+        if (wasPinch || points.length < 2) {
+          points = []
+          return
+        }
         const b = state.current.brush
         const stroke: Stroke = { kind: b.kind, color: b.color, width: b.width, points: simplifyPoints(points, 0.0015) }
         points = []
@@ -289,6 +341,7 @@ export default function Annotate() {
       },
       onPanResponderTerminate: () => {
         points = []
+        pinch = null
         setLive([])
         setTouch(null)
       },
@@ -300,14 +353,28 @@ export default function Annotate() {
   const dirty = history.length > 0
   const overlay = pending.filter((p) => p.n > shownRev && strokes.includes(p.stroke))
   const short = shortEdge(rect.w, rect.h)
+  const zoomed: LensRect = { x: view.x + rect.x * view.z, y: view.y + rect.y * view.z, w: rect.w * view.z, h: rect.h * view.z }
 
   const undo = () => {
     const last = history[history.length - 1]
     if (!last) return
     tap()
+    setFuture((f) => [...f, { strokes, texts }])
     setHistory((h) => h.slice(0, -1))
     setStrokes(last.strokes)
     setTexts(last.texts)
+    setEdit((e) => e + 1)
+    setSelected(null)
+  }
+
+  const redo = () => {
+    const next = future[future.length - 1]
+    if (!next) return
+    tap()
+    setHistory((h) => [...h, { strokes, texts }])
+    setFuture((f) => f.slice(0, -1))
+    setStrokes(next.strokes)
+    setTexts(next.texts)
     setEdit((e) => e + 1)
     setSelected(null)
   }
@@ -375,12 +442,16 @@ export default function Annotate() {
             <Pressable onPress={undo} disabled={!dirty} hitSlop={6} accessibilityRole="button" accessibilityLabel="Undo" style={styles.iconBtn}>
               <Feather name="corner-up-left" size={22} color={dirty ? colors.ink : colors.line} />
             </Pressable>
+            <Pressable onPress={redo} disabled={future.length === 0} hitSlop={6} accessibilityRole="button" accessibilityLabel="Redo" style={styles.iconBtn}>
+              <Feather name="corner-up-right" size={22} color={future.length > 0 ? colors.ink : colors.line} />
+            </Pressable>
             <Button label="Done" onPress={done} style={styles.done} />
           </View>
         }
       />
 
       <View style={styles.stage} onLayout={onLayout} {...responder.panHandlers}>
+        <View pointerEvents="none" style={[styles.overlay, { transformOrigin: '0 0', transform: [{ translateX: view.x }, { translateY: view.y }, { scale: view.z }] }]}>
         <SwapImage uri={preview.uri} tag={preview.rev} onShown={(t) => setShownRev(t ?? -1)} />
         <Canvas style={styles.overlay} pointerEvents="none">
           {[...overlay.map((o) => o.stroke), ...(live.length >= 2 ? [{ kind, color: brush.color, width: brush.width, points: live } as Stroke] : [])].map((s, i) => {
@@ -404,9 +475,25 @@ export default function Annotate() {
             )
           })}
         </Canvas>
+        </View>
 
-        {touch && preview.uri && mode !== 'text' && box.w > 0 ? (
-          <Magnifier uri={preview.uri} shown={rect} focus={touch} diameter={LOUPE} magnification={LOUPE_ZOOM} box={box} />
+        {view.z > 1.01 ? (
+          <Pressable onPress={() => setView({ z: 1, x: 0, y: 0 })} style={styles.zoomPill} accessibilityRole="button" accessibilityLabel="Show whole page">
+            <Feather name="minimize" size={14} color={colors.white} />
+            <Text style={styles.zoomPillText}>{`${view.z.toFixed(1)}×  Fit`}</Text>
+          </Pressable>
+        ) : null}
+
+        {touch && preview.uri && mode !== 'text' && box.w > 0 && view.z < 2 ? (
+          <Magnifier
+            uri={preview.uri}
+            shown={zoomed}
+            focus={touch}
+            diameter={LOUPE}
+            magnification={LOUPE_ZOOM}
+            box={box}
+            ring={mode === 'magic' || mode === 'cleanup' ? Math.max(1, brush.width * short) * view.z * lensScale(zoomed, LOUPE_ZOOM) : undefined}
+          />
         ) : null}
 
         {mode === 'text'
@@ -525,6 +612,8 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   done: { minHeight: 40, paddingHorizontal: space.md },
   stage: { flex: 1, marginHorizontal: space.lg, borderRadius: radius.md, backgroundColor: colors.stage, overflow: 'hidden' },
   overlay: { ...StyleSheet.absoluteFill },
+  zoomPill: { position: 'absolute', top: space.md, left: space.md, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, paddingVertical: space.xs + 2, borderRadius: radius.pill, backgroundColor: colors.veilStrong },
+  zoomPillText: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.white },
   busy: { position: 'absolute', top: space.md, right: space.md, padding: space.sm, borderRadius: radius.pill, backgroundColor: colors.veilStrong },
   panel: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm, gap: space.sm },
   toolRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
@@ -538,9 +627,9 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   sliderRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   sliderName: { width: 82, fontFamily: fonts.sansMedium, fontSize: 13, color: colors.inkSoft },
   slider: { flex: 1, height: 36 },
-  frame: { position: 'absolute', borderWidth: 1.5, borderColor: 'rgba(29,78,137,0.55)', borderStyle: 'dashed', borderRadius: 4 },
+  frame: { position: 'absolute', borderWidth: 1.5, borderColor: 'rgba(22,56,111,0.55)', borderStyle: 'dashed', borderRadius: 4 },
   grip: { position: 'absolute', right: -12, bottom: -12, width: 24, height: 24, borderRadius: 12, backgroundColor: colors.white, borderWidth: 3, borderColor: colors.bar },
-  frameOn: { borderWidth: 2, borderStyle: 'solid', borderColor: colors.bar, backgroundColor: 'rgba(29,78,137,0.08)' },
+  frameOn: { borderWidth: 2, borderStyle: 'solid', borderColor: colors.bar, backgroundColor: 'rgba(22,56,111,0.08)' },
   input: {
     minHeight: 110,
     maxHeight: 220,

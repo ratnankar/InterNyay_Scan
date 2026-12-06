@@ -63,3 +63,18 @@ export function limitSheet(
   if (w / h < MIN_RATIO) h = w / MIN_RATIO
   return { w, h, ratio: Math.min(MAX_RATIO, Math.max(MIN_RATIO, w / h)) }
 }
+
+export const MIN_PHOTO_SCALE = 0.2
+export const MAX_PHOTO_SCALE = 1.5
+
+export type PhotoPlace = { scale: number; x: number; y: number }
+
+// Keeps the photo's size in range and its centre on the paper. x and y are fractions of the paper's width and height.
+export function clampPhoto(scale: number, x: number, y: number): PhotoPlace {
+  const k = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : 0))
+  return { scale: k(scale, MIN_PHOTO_SCALE, MAX_PHOTO_SCALE), x: k(x, -0.5, 0.5), y: k(y, -0.5, 0.5) }
+}
+
+export function isDefaultPhoto(scale: number, x: number, y: number): boolean {
+  return Math.abs(scale - 1) < 1e-6 && Math.abs(x) < 1e-6 && Math.abs(y) < 1e-6
+}

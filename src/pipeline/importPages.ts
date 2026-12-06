@@ -5,7 +5,7 @@ import * as ImageManipulator from 'expo-image-manipulator'
 import DocumentScanner, { ResponseType, ScanDocumentResponseStatus } from 'react-native-document-scanner-plugin'
 import PdfThumbnail from 'react-native-pdf-thumbnail'
 import { WORKING_EDGE } from '@/constants'
-import { detectQuad, forgetImage } from '@/imaging/render'
+import { detectQuad, forgetImage, rememberQuad } from '@/imaging/render'
 import { newId, toFileUri } from '@/utils/format'
 import type { EditPage } from './types'
 
@@ -51,6 +51,7 @@ async function normalize(uri: string, sessionId: string, autoCrop: boolean): Pro
       quad = null
     }
     forgetImage(target.uri)
+    rememberQuad(target.uri, quad)
   }
 
   return {
@@ -93,9 +94,9 @@ async function captureWithCamera(sessionId: string): Promise<EditPage[]> {
 
 export type CropRect = { originX: number; originY: number; width: number; height: number }
 
-export async function pageFromPhoto(uri: string, sessionId: string, crop: CropRect | null): Promise<EditPage> {
+export async function pageFromPhoto(uri: string, sessionId: string, crop: CropRect | null, detect = true): Promise<EditPage> {
   if (!crop) {
-    const page = await normalize(uri, sessionId, true)
+    const page = await normalize(uri, sessionId, detect)
     removeScannerTemp(uri)
     return page
   }

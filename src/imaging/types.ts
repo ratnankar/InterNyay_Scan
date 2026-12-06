@@ -13,6 +13,10 @@ export type PageParams = {
   brightness: number
   contrast: number
   pageSize: PageSizeId
+  // The photo's size and position on the paper (1 = as large as fits, offsets are fractions of the paper).
+  photoScale?: number
+  photoX?: number
+  photoY?: number
   strokes: Stroke[]
   texts: TextBox[]
 }

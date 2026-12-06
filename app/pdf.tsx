@@ -2,16 +2,21 @@ import { Feather } from '@expo/vector-icons'
 import { router, useLocalSearchParams } from 'expo-router'
 import { File } from 'expo-file-system'
 import * as Print from 'expo-print'
-import { useEffect, useState } from 'react'
-import { ActivityIndicator, Alert, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
-import PdfThumbnail from 'react-native-pdf-thumbnail'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, Alert, FlatList, Image, type LayoutChangeEvent, PanResponder, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import PdfThumbnail, { PdfThumbnailErrorCodes } from 'react-native-pdf-thumbnail'
 import { EmptyState, Header, Screen } from '@/components/ui'
 import { sharePdf } from '@/pdf/localPdf'
-import { type Theme, fonts, hit, radius, space, useStyles, useTheme } from '@/theme'
+import { type Theme, fonts, hit, space, useStyles, useTheme } from '@/theme'
 
 type PageImage = { uri: string; width: number; height: number }
 
-const ZOOMS = [1, 1.5, 2, 3]
+const MIN_ZOOM = 1
+const MAX_ZOOM = 5
+const STEP = 1.5
+const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
+// Wide enough to stay sharp at the largest zoom on a phone screen, small enough to draw quickly.
+const PAGE_PX = 1600
 
 export default function PdfViewer() {
   const { colors, type } = useTheme()
@@ -20,17 +25,38 @@ export default function PdfViewer() {
   const { width } = useWindowDimensions()
   const [pages, setPages] = useState<PageImage[] | null>(null)
   const [failed, setFailed] = useState(false)
-  const [zoom, setZoom] = useState(0)
+  const [done, setDone] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [live, setLive] = useState(1)
+  const view = useRef({ w: 0, h: 0 })
+  const offset = useRef({ x: 0, y: 0 })
+  const hScroll = useRef<ScrollViewInstance>(null)
+  const list = useRef<FlatList<PageImage>>(null)
+  const zoomRef = useRef(1)
+  zoomRef.current = zoom
 
+  // Page 1 appears as soon as it is drawn; the rest follow one by one while the person is already reading.
   useEffect(() => {
     let alive = true
     void (async () => {
       try {
         if (!uri) throw new Error('missing file')
-        const result = await PdfThumbnail.generateAllPages(uri, { quality: 100 })
-        if (alive) setPages(result)
+        for (let index = 0; alive; index++) {
+          let page: PageImage
+          try {
+            page = await PdfThumbnail.generate(uri, index, { quality: 85, maxWidth: PAGE_PX })
+          } catch (e) {
+            const code = (e as { code?: string } | null)?.code
+            if (index > 0 && code === PdfThumbnailErrorCodes.INVALID_PAGE) break
+            throw e
+          }
+          if (!alive) return
+          setPages((cur) => [...(cur ?? []), page])
+        }
       } catch {
         if (alive) setFailed(true)
+      } finally {
+        if (alive) setDone(true)
       }
     })()
     return () => {
@@ -54,8 +80,65 @@ export default function PdfViewer() {
     }
   }
 
-  const scale = ZOOMS[zoom] ?? 1
-  const pageWidth = (width - space.lg * 2) * scale
+  // Zoom keeps the middle of the screen where it is: the scroll position is rescaled to match.
+  const commitZoom = (next: number) => {
+    const from = zoomRef.current
+    const to = clampZoom(next)
+    if (to === from) return
+    const k = to / from
+    const { w, h } = view.current
+    const x = Math.max(0, (offset.current.x + w / 2) * k - w / 2)
+    const y = Math.max(0, (offset.current.y + h / 2) * k - h / 2)
+    setZoom(to)
+    setTimeout(() => {
+      hScroll.current?.scrollTo({ x, animated: false })
+      list.current?.scrollToOffset({ offset: y, animated: false })
+    }, 0)
+  }
+  const commitRef = useRef(commitZoom)
+  commitRef.current = commitZoom
+
+  // Two fingers anywhere on the page zoom it. While the fingers move the picture is only scaled
+  // (cheap); when they lift, the pages are laid out at the new size so they stay sharp.
+  const pinch = useMemo(() => {
+    let startDist = 0
+    let current = 1
+    const dist = (t: readonly { pageX: number; pageY: number }[]) => Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY)
+    const finish = () => {
+      if (startDist === 0) return
+      startDist = 0
+      const next = current
+      current = 1
+      setLive(1)
+      commitRef.current(zoomRef.current * next)
+    }
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponderCapture: (e) => e.nativeEvent.touches.length >= 2,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (e) => {
+        const t = e.nativeEvent.touches
+        startDist = t.length >= 2 ? Math.max(1, dist(t)) : 0
+        current = 1
+      },
+      onPanResponderMove: (e) => {
+        const t = e.nativeEvent.touches
+        if (t.length < 2 || startDist === 0) return
+        const target = clampZoom(zoomRef.current * (dist(t) / startDist)) / zoomRef.current
+        current = target
+        setLive(target)
+      },
+      onPanResponderRelease: finish,
+      onPanResponderTerminate: finish,
+    })
+  }, [])
+
+  const onLayout = (e: LayoutChangeEvent) => {
+    view.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height }
+  }
+
+  const pageWidth = (width - space.lg * 2) * zoom
+  const shown = zoom * live
 
   return (
     <Screen edges={['top', 'bottom']}>
@@ -73,45 +156,64 @@ export default function PdfViewer() {
           </View>
         }
       />
-      {failed ? (
+      {failed && (pages?.length ?? 0) === 0 ? (
         <EmptyState icon="file-text" title="This PDF could not be shown" message="You can still share or save it using the button at the top." />
-      ) : pages === null ? (
+      ) : pages === null || pages.length === 0 ? (
         <View style={styles.center}>
           <ActivityIndicator color={colors.bar} size="large" />
           <Text style={[type.small, styles.loading]}>Opening document…</Text>
         </View>
       ) : (
         <>
-          <ScrollView horizontal style={styles.flex} contentContainerStyle={{ width: pageWidth + space.lg * 2 }} nestedScrollEnabled>
-            <FlatList
-              data={pages}
-              keyExtractor={(p, i) => `${i}-${p.uri}`}
-              nestedScrollEnabled
-              contentContainerStyle={[styles.list, pages.length === 1 && styles.single]}
-              initialNumToRender={2}
-              windowSize={5}
-              renderItem={({ item, index }) => (
-                <View style={styles.pageWrap} accessibilityLabel={`Page ${index + 1} of ${pages.length}`}>
-                  <Image source={{ uri: item.uri }} style={{ width: pageWidth, aspectRatio: item.width / item.height }} resizeMode="contain" />
-                </View>
-              )}
-            />
-          </ScrollView>
+          <View style={styles.flex} onLayout={onLayout} {...pinch.panHandlers}>
+            <View style={[styles.flex, { transform: [{ scale: live }] }]}>
+              <ScrollView
+                ref={hScroll}
+                horizontal
+                style={styles.flex}
+                contentContainerStyle={{ width: pageWidth + space.lg * 2 }}
+                nestedScrollEnabled
+                scrollEventThrottle={16}
+                onScroll={(e) => {
+                  offset.current.x = e.nativeEvent.contentOffset.x
+                }}
+              >
+                <FlatList
+                  ref={list}
+                  data={pages}
+                  keyExtractor={(p, i) => `${i}-${p.uri}`}
+                  nestedScrollEnabled
+                  scrollEventThrottle={16}
+                  onScroll={(e) => {
+                    offset.current.y = e.nativeEvent.contentOffset.y
+                  }}
+                  contentContainerStyle={[styles.list, pages.length === 1 && styles.single]}
+                  initialNumToRender={2}
+                  windowSize={5}
+                  renderItem={({ item, index }) => (
+                    <View style={styles.pageWrap} accessibilityLabel={`Page ${index + 1} of ${pages.length}`}>
+                      <Image source={{ uri: item.uri }} style={{ width: pageWidth, aspectRatio: item.width / item.height }} resizeMode="contain" />
+                    </View>
+                  )}
+                />
+              </ScrollView>
+            </View>
+          </View>
           <View style={styles.zoomBar}>
             <Pressable
-              onPress={() => setZoom((z) => Math.max(0, z - 1))}
-              disabled={zoom === 0}
-              style={[styles.zoomBtn, zoom === 0 && styles.off]}
+              onPress={() => commitZoom(zoom / STEP)}
+              disabled={zoom <= MIN_ZOOM}
+              style={[styles.zoomBtn, zoom <= MIN_ZOOM && styles.off]}
               accessibilityRole="button"
               accessibilityLabel="Zoom out"
             >
               <Feather name="zoom-out" size={22} color={colors.ink} />
             </Pressable>
-            <Text style={styles.zoomText}>{`${pages.length} ${pages.length === 1 ? 'page' : 'pages'}  ·  ${Math.round(scale * 100)}%`}</Text>
+            <Text style={styles.zoomText}>{`${pages.length}${done ? '' : '+'} ${pages.length === 1 && done ? 'page' : 'pages'}  ·  ${Math.round(shown * 100)}%`}</Text>
             <Pressable
-              onPress={() => setZoom((z) => Math.min(ZOOMS.length - 1, z + 1))}
-              disabled={zoom === ZOOMS.length - 1}
-              style={[styles.zoomBtn, zoom === ZOOMS.length - 1 && styles.off]}
+              onPress={() => commitZoom(zoom * STEP)}
+              disabled={zoom >= MAX_ZOOM}
+              style={[styles.zoomBtn, zoom >= MAX_ZOOM && styles.off]}
               accessibilityRole="button"
               accessibilityLabel="Zoom in"
             >
@@ -133,7 +235,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   list: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md },
   // A lone page is centred vertically; taller (zoomed) pages still scroll normally.
   single: { flexGrow: 1, justifyContent: 'center' },
-  pageWrap: { backgroundColor: colors.surface, borderRadius: radius.sm, overflow: 'hidden', borderWidth: 1, borderColor: colors.line },
+  pageWrap: { backgroundColor: colors.surface, overflow: 'hidden', borderWidth: 1, borderColor: colors.line },
   zoomBar: {
     flexDirection: 'row',
     alignItems: 'center',

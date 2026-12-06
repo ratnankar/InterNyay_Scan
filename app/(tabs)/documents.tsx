@@ -61,7 +61,7 @@ export default function Documents() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
               <Chip icon="user" label="Client" active={mode.client} onPress={() => setMode((m) => ({ client: !m.client, case: false }))} />
               <Chip icon="briefcase" label="Case" active={mode.case} onPress={() => setMode((m) => ({ client: false, case: !m.case }))} />
-              <Chip label="Scanned with this app" icon="camera" active={scansOnly} onPress={() => setScansOnly((v) => !v)} />
+              <Chip label="Scans only" icon="camera" active={scansOnly} onPress={() => setScansOnly((v) => !v)} />
             </ScrollView>
             {items.length > 0 ? (
               <ListLabel title={filtering ? (items.length === 1 ? 'Result' : 'Results') : 'Recently uploaded'} shown={paged.visible.length} total={items.length} />
@@ -95,8 +95,8 @@ export default function Documents() {
 }
 
 const makeStyles = () => StyleSheet.create({
-  content: { padding: space.lg, paddingBottom: space.xxl * 2 },
-  header: { gap: space.md, marginBottom: space.md },
+  content: { paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.xxl * 2 },
+  header: { gap: space.sm, marginBottom: space.sm },
   chips: { flexDirection: 'row', gap: space.sm },
   more: { paddingVertical: space.lg },
 })

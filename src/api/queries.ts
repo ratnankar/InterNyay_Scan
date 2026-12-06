@@ -20,7 +20,7 @@ export function useCases(search: string, clientId: number | null, enabled = true
 }
 
 export function useAllDocuments() {
-  return useQuery({ queryKey: ['documents', 'all'], queryFn: documentsApi.all, staleTime: 30_000 })
+  return useQuery({ queryKey: ['documents', 'all'], queryFn: documentsApi.all, staleTime: 2 * 60_000, gcTime: 30 * 60_000, placeholderData: (prev) => prev })
 }
 
 export function useFolderDocuments(kind: 'case' | 'client', id: number) {

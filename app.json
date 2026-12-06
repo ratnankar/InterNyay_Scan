@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#F4F6F8",
+    "backgroundColor": "#F4F7FB",
     "ios": {
       "bundleIdentifier": "com.internyay.scan",
       "supportsTablet": false,
@@ -19,7 +19,7 @@
       "package": "com.internyay.scan",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#123A68"
+        "backgroundColor": "#0A1628"
       },
       "allowBackup": false,
       "blockedPermissions": [
@@ -76,7 +76,7 @@
         {
           "image": "./assets/splash-icon.png",
           "imageWidth": 180,
-          "backgroundColor": "#123A68"
+          "backgroundColor": "#0A1628"
         }
       ]
     ],
@@ -87,7 +87,7 @@
       "bundler": "metro",
       "output": "single",
       "favicon": "./assets/icon.png",
-      "backgroundColor": "#F4F6F8"
+      "backgroundColor": "#F4F7FB"
     },
     "platforms": [
       "ios",

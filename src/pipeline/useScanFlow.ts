@@ -25,13 +25,34 @@ export async function collectPages(source: ImportSource): Promise<EditPage[]> {
   }
 }
 
+function openCamera() {
+  router.push('/camera')
+}
+
 export async function startScan(source: Source = 'camera', target?: Partial<Target>) {
   const draft = useDraft.getState()
-  if (draft.pages.length === 0 && target) draft.setTarget(target)
   if (source === 'camera') {
-    router.push('/camera')
+    if (draft.pages.length > 0) {
+      Alert.alert('Unfinished scan', 'You have pages from a previous scan that were not saved.', [
+        { text: 'Resume editing', onPress: () => router.push('/edit') },
+        {
+          text: 'Start new',
+          style: 'destructive',
+          onPress: () => {
+            useDraft.getState().reset()
+            if (target) useDraft.getState().setTarget(target)
+            openCamera()
+          },
+        },
+        { text: 'Cancel', style: 'cancel' },
+      ])
+      return
+    }
+    if (target) draft.setTarget(target)
+    openCamera()
     return
   }
+  if (draft.pages.length === 0 && target) draft.setTarget(target)
   const pages = await collectPages(source)
   if (pages.length === 0) return
   useDraft.getState().addPages(pages)

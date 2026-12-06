@@ -11,11 +11,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@expo-google-fonts/ibm-plex-sans": "^0.4.1",
-    "@expo-google-fonts/source-serif-4": "^0.4.2",
+    "@expo-google-fonts/playfair-display": "^0.4.2",
+    "@expo-google-fonts/source-sans-3": "^0.4.0",
     "@expo/metro-runtime": "~58.0.17",
     "@expo/vector-icons": "^15.1.1",
-    "@react-native-community/netinfo": "^12.0.1",
     "@react-native-community/slider": "^5.2.1",
     "@react-native-google-signin/google-signin": "^17.0.0",
     "@react-native-ml-kit/text-recognition": "^2.0.0",

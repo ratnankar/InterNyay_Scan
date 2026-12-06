@@ -3,9 +3,9 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { Alert, StyleSheet, Text, View } from 'react-native'
 import { documentsApi } from '@/api/endpoints'
-import { downloadDocument } from '@/api/files'
+import { forgetDocument } from '@/api/files'
 import type { Doc } from '@/api/types'
-import { previewPdf, sharePdf } from '@/pdf/localPdf'
+import { previewDocument, shareDocument } from '@/pdf/documentPdf'
 import { type Theme, space, useStyles, useTheme } from '@/theme'
 import { ActionSheet, Sheet, type ActionItem } from './Sheet'
 import { Button, Field } from './ui'
@@ -18,11 +18,10 @@ export function DocActions({ doc, onClose }: { doc: Doc | null; onClose: () => v
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const scan = doc?.source === 'MOBILE_SCAN'
   const actions: ActionItem[] = [
     { id: 'preview', label: 'Preview PDF', icon: 'eye' },
     { id: 'share', label: 'Share or save PDF', icon: 'share-2' },
-    { id: 'text', label: 'View scanned text', icon: 'type', hidden: !scan },
+    { id: 'text', label: 'Read text (OCR)', icon: 'type' },
     { id: 'rename', label: 'Rename', icon: 'edit-2' },
     { id: 'delete', label: 'Delete', icon: 'trash-2', danger: true },
   ]
@@ -39,12 +38,12 @@ export function DocActions({ doc, onClose }: { doc: Doc | null; onClose: () => v
     try {
       if (id === 'preview') {
         setBusy(true)
-        await previewPdf(await downloadDocument(doc))
+        await previewDocument(doc)
       } else if (id === 'share') {
         setBusy(true)
-        await sharePdf(await downloadDocument(doc), doc.name)
+        await shareDocument(doc)
       } else if (id === 'text') {
-        router.push({ pathname: '/ocr', params: { docId: doc.id } })
+        router.push({ pathname: '/ocr', params: { docId: doc.id, name: doc.name } })
       } else if (id === 'rename') {
         setName(doc.name)
         setRenaming(true)
@@ -57,6 +56,7 @@ export function DocActions({ doc, onClose }: { doc: Doc | null; onClose: () => v
             onPress: async () => {
               try {
                 await documentsApi.remove(doc.id)
+                forgetDocument(doc.id)
                 refresh()
               } catch (e) {
                 fail(e)
@@ -77,6 +77,7 @@ export function DocActions({ doc, onClose }: { doc: Doc | null; onClose: () => v
     setBusy(true)
     try {
       await documentsApi.rename(doc.id, name.trim())
+      forgetDocument(doc.id)
       setRenaming(false)
       refresh()
       onClose()

@@ -23,3 +23,10 @@ export async function renderToFile(..._args: unknown[]): Promise<{ uri: string; 
 export async function detectQuad(_uri: string): Promise<Quad | null> {
   return null
 }
+export async function detectQuadCached(_uri: string, _size: { width: number; height: number }): Promise<Quad | null> {
+  return null
+}
+export function rememberQuad(_uri: string, _quad: Quad | null) {}
+export async function detectLive(_uri: string): Promise<{ quad: Quad | null; width: number; height: number }> {
+  return { quad: null, width: 1, height: 1 }
+}

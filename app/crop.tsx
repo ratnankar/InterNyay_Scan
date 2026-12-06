@@ -1,26 +1,38 @@
 import { Canvas, Path, Skia } from '@shopify/react-native-skia'
 import { router, useLocalSearchParams } from 'expo-router'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Image, LayoutChangeEvent, PanResponder, StyleSheet, View } from 'react-native'
 import { Magnifier } from '@/components/Magnifier'
 import { Button, Header, Screen } from '@/components/ui'
 import { clampQuad, polygonArea, rectQuad, solveHomography, type Quad } from '@/imaging/geometry'
-import { detectQuad } from '@/imaging/render'
+import { detectQuadCached } from '@/imaging/render'
 import { useDraft } from '@/store/draft'
 import { type Theme, space, useStyles, useTheme } from '@/theme'
 
 const HANDLE = 34
 const LOUPE = 128
 const LOUPE_ZOOM = 3
+const MANUAL_INSET = 0.07
+
+function insetQuad(width: number, height: number): Quad {
+  const dx = width * MANUAL_INSET
+  const dy = height * MANUAL_INSET
+  return [
+    { x: dx, y: dy },
+    { x: width - dx, y: dy },
+    { x: width - dx, y: height - dy },
+    { x: dx, y: height - dy },
+  ]
+}
 
 export default function Crop() {
   const { colors } = useTheme()
   const styles = useStyles(makeStyles)
-  const { id } = useLocalSearchParams<{ id: string }>()
+  const { id, manual } = useLocalSearchParams<{ id: string; manual?: string }>()
   const page = useDraft((s) => s.pages.find((p) => p.id === id))
   const updatePage = useDraft((s) => s.updatePage)
   const [box, setBox] = useState({ w: 0, h: 0 })
-  const [quad, setQuad] = useState<Quad>(() => (page ? (page.quad ?? rectQuad(page.width, page.height)) : rectQuad(1, 1)))
+  const [quad, setQuad] = useState<Quad>(() => (page ? (page.quad ?? (manual === '1' ? insetQuad(page.width, page.height) : rectQuad(page.width, page.height))) : rectQuad(1, 1)))
   const [busy, setBusy] = useState(false)
   const [active, setActive] = useState<number | null>(null)
 
@@ -58,6 +70,14 @@ export default function Crop() {
     [page],
   )
 
+  // Look for the edges while the screen opens, so Auto has its answer by the time it is pressed.
+  const sourceUri = page?.sourceUri
+  const pageW = page?.width ?? 0
+  const pageH = page?.height ?? 0
+  useEffect(() => {
+    if (sourceUri && pageW > 0) void detectQuadCached(sourceUri, { width: pageW, height: pageH }).catch(() => undefined)
+  }, [sourceUri, pageW, pageH])
+
   if (!page) return <Screen>{null}</Screen>
 
   const toScreen = (p: { x: number; y: number }) => ({ x: geometry.ox + p.x * geometry.scale, y: geometry.oy + p.y * geometry.scale })
@@ -74,7 +94,7 @@ export default function Crop() {
   const auto = async () => {
     setBusy(true)
     try {
-      const found = await detectQuad(page.sourceUri)
+      const found = await detectQuadCached(page.sourceUri, { width: page.width, height: page.height })
       if (found) setQuad(clampQuad(found, page.width, page.height))
       else Alert.alert('Edges not found', 'Drag the corners to the edges of the page.')
     } catch {
@@ -107,7 +127,7 @@ export default function Crop() {
       <View style={styles.stage} onLayout={onLayout}>
         <Image source={{ uri: page.sourceUri }} style={styles.image} resizeMode="contain" />
         <Canvas style={styles.overlay} pointerEvents="none">
-          <Path path={outline} color="rgba(29,78,137,0.14)" style="fill" />
+          <Path path={outline} color="rgba(22,56,111,0.14)" style="fill" />
           <Path path={outline} color={colors.bar} style="stroke" strokeWidth={2.5} />
         </Canvas>
         {pts.map((p, i) => (

@@ -1,5 +1,8 @@
 import { Feather } from '@expo/vector-icons'
+import { useQueryClient } from '@tanstack/react-query'
 import { Tabs } from 'expo-router'
+import { useEffect } from 'react'
+import { documentsApi } from '@/api/endpoints'
 import type { ComponentProps } from 'react'
 import { Platform, StyleSheet, View, type ColorValue } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -19,21 +22,28 @@ export default function TabsLayout() {
   const styles = useStyles(makeStyles)
   const insets = useSafeAreaInsets()
   const { waiting } = usePendingRows()
+  const queryClient = useQueryClient()
+  // Start fetching the document list while the person is still on Home, so the Documents tab opens filled.
+  useEffect(() => {
+    void queryClient.prefetchQuery({ queryKey: ['documents', 'all'], queryFn: documentsApi.all, staleTime: 2 * 60_000 })
+  }, [queryClient])
   const bottom = Math.max(insets.bottom, Platform.OS === 'android' ? 8 : 0)
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.accent,
+        tabBarActiveTintColor: colors.ink,
         tabBarInactiveTintColor: colors.inkFaint,
-        tabBarLabelStyle: { fontFamily: fonts.sansMedium, fontSize: 11 },
+        tabBarShowLabel: false,
         tabBarStyle: {
           backgroundColor: colors.surface,
           borderTopColor: colors.line,
-          height: 56 + bottom,
+          height: 52 + bottom,
           paddingBottom: bottom,
           paddingTop: 6,
+          borderTopWidth: StyleSheet.hairlineWidth,
+          elevation: 0,
         },
         tabBarBadgeStyle: { backgroundColor: colors.ochre, color: colors.onOchre, fontFamily: fonts.sansSemi, fontSize: 11 },
       }}
@@ -54,7 +64,7 @@ export default function TabsLayout() {
           title: 'Scan',
           tabBarButton: () => (
             <View style={styles.slot}>
-              <Seal size={62} label="Scan document" onPress={() => void startScan()} />
+              <Seal size={48} label="Scan document" onPress={() => void startScan()} />
             </View>
           ),
         }}
@@ -66,5 +76,5 @@ export default function TabsLayout() {
 }
 
 const makeStyles = () => StyleSheet.create({
-  slot: { flex: 1, alignItems: 'center', justifyContent: 'flex-start', marginTop: -22 },
+  slot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 })

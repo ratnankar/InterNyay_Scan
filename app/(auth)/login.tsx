@@ -1,4 +1,5 @@
 import { AntDesign, Feather } from '@expo/vector-icons'
+import { StatusBar } from 'expo-status-bar'
 import { useRef, useState } from 'react'
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { AccountType } from '@/api/endpoints'
@@ -11,7 +12,7 @@ import type { InputInstance } from '@/utils/refs'
 import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
 
 export default function Login() {
-  const { colors, type } = useTheme()
+  const { colors, type, dark } = useTheme()
   const styles = useStyles(makeStyles)
   const signIn = useSession((s) => s.signIn)
   const signInWithGoogle = useSession((s) => s.signInWithGoogle)
@@ -59,99 +60,101 @@ export default function Login() {
   }
 
   return (
-    <Screen edges={['top', 'bottom']}>
+    <Screen edges={['top', 'bottom']} style={styles.screen}>
+      <StatusBar style={dark ? "light" : "dark"} />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.brand}>
             <View style={styles.mark}>
-              <Seal size={56} label="InterNyay Scan" />
+              <Seal size={44} label="InterNyay Scan" />
             </View>
-            <Text style={type.display} accessibilityRole="header">
+            <Text style={[type.display, styles.brandName]} accessibilityRole="header">
               InterNyay Scan
             </Text>
-            <Text style={[type.body, styles.tagline]}>Scan court papers straight into your clients and cases.</Text>
+            <Text style={[type.small, styles.tagline]}>Scan court papers into your clients and cases.</Text>
           </View>
 
-          <View style={styles.segment}>
-            <Text style={type.label}>Sign in as</Text>
-            <Segmented
-              value={account}
-              onChange={setAccount}
-              options={[
-                { id: 'ADVOCATE', label: 'Advocate' },
-                { id: 'ASSOCIATE', label: 'Associate' },
-              ]}
-            />
-          </View>
+          <View style={styles.panel}>
+            <View style={styles.segment}>
+              <Text style={type.label}>Sign in as</Text>
+              <Segmented
+                value={account}
+                onChange={setAccount}
+                options={[
+                  { id: 'ADVOCATE', label: 'Advocate' },
+                  { id: 'ASSOCIATE', label: 'Associate' },
+                ]}
+              />
+            </View>
 
-          <View style={styles.form}>
-            {error ? <Banner tone="bad" message={error} /> : null}
-            <Field
-              label="Email"
-              value={email}
-              onChangeText={(v) => {
-                setEmail(v)
-                if (error) setError(null)
-              }}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="email"
-              keyboardType="email-address"
-              textContentType="username"
-              returnKeyType="next"
-              blurOnSubmit={false}
-              onSubmitEditing={() => passwordRef.current?.focus()}
-            />
-            <Field
-              label="Password"
-              inputRef={passwordRef}
-              value={password}
-              onChangeText={(v) => {
-                setPassword(v)
-                if (error) setError(null)
-              }}
-              secureTextEntry={!show}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="password"
-              textContentType="password"
-              returnKeyType="go"
-              onSubmitEditing={() => void submit()}
-              right={
-                <Pressable
-                  onPress={() => setShow((v) => !v)}
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel={show ? 'Hide password' : 'Show password'}
-                  style={styles.eye}
-                >
-                  <Feather name={show ? 'eye-off' : 'eye'} size={20} color={colors.inkSoft} />
-                </Pressable>
-              }
-            />
-            <Button label="Sign in" onPress={() => void submit()} loading={busy} disabled={googleBusy} />
+            <View style={styles.form}>
+              {error ? <Banner tone="bad" message={error} /> : null}
+              <Field
+                label="Email"
+                value={email}
+                onChangeText={(v) => {
+                  setEmail(v)
+                  if (error) setError(null)
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="email"
+                keyboardType="email-address"
+                textContentType="username"
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onSubmitEditing={() => passwordRef.current?.focus()}
+              />
+              <Field
+                label="Password"
+                inputRef={passwordRef}
+                value={password}
+                onChangeText={(v) => {
+                  setPassword(v)
+                  if (error) setError(null)
+                }}
+                secureTextEntry={!show}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="password"
+                textContentType="password"
+                returnKeyType="go"
+                onSubmitEditing={() => void submit()}
+                right={
+                  <Pressable
+                    onPress={() => setShow((v) => !v)}
+                    hitSlop={10}
+                    accessibilityRole="button"
+                    accessibilityLabel={show ? 'Hide password' : 'Show password'}
+                    style={styles.eye}
+                  >
+                    <Feather name={show ? 'eye-off' : 'eye'} size={20} color={colors.inkSoft} />
+                  </Pressable>
+                }
+              />
+              <Button label="Sign in" onPress={() => void submit()} loading={busy} disabled={googleBusy} />
 
-            {googleAvailable ? (
-              <>
-                <View style={styles.or}>
-                  <View style={styles.orLine} />
-                  <Text style={type.small}>or</Text>
-                  <View style={styles.orLine} />
-                </View>
-                <Pressable
-                  onPress={() => void google()}
-                  disabled={busy || googleBusy}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Continue with Google as ${account === 'ADVOCATE' ? 'an advocate' : 'an associate'}`}
-                  accessibilityState={{ disabled: busy || googleBusy, busy: googleBusy }}
-                  style={({ pressed }) => [styles.google, (busy || googleBusy) && styles.googleOff, pressed && styles.googlePressed]}
-                >
-                  {googleBusy ? <ActivityIndicator color={colors.ink} /> : <AntDesign name="google" size={18} color={colors.ink} />}
-                  <Text style={styles.googleLabel}>Continue with Google</Text>
-                </Pressable>
-                <Text style={[type.caption, styles.googleHint]}>Use the Google account with the same email as your InterNyay account.</Text>
-              </>
-            ) : null}
+              {googleAvailable ? (
+                <>
+                  <View style={styles.or}>
+                    <View style={styles.orLine} />
+                    <Text style={type.small}>or</Text>
+                    <View style={styles.orLine} />
+                  </View>
+                  <Pressable
+                    onPress={() => void google()}
+                    disabled={busy || googleBusy}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Continue with Google as ${account === 'ADVOCATE' ? 'an advocate' : 'an associate'}`}
+                    accessibilityState={{ disabled: busy || googleBusy, busy: googleBusy }}
+                    style={({ pressed }) => [styles.google, (busy || googleBusy) && styles.googleOff, pressed && styles.googlePressed]}
+                  >
+                    {googleBusy ? <ActivityIndicator color={colors.ink} /> : <AntDesign name="google" size={18} color={colors.ink} />}
+                    <Text style={styles.googleLabel}>Continue with Google</Text>
+                  </Pressable>
+                </>
+              ) : null}
+            </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -160,17 +163,20 @@ export default function Login() {
 }
 
 const makeStyles = ({ colors }: Theme) => StyleSheet.create({
+  screen: { backgroundColor: colors.paper },
   flex: { flex: 1 },
   content: { flexGrow: 1, justifyContent: 'center', padding: space.xl, gap: space.xl },
   brand: { gap: space.sm },
   mark: { marginBottom: space.md, alignSelf: 'flex-start' },
+  brandName: { color: colors.ink },
   tagline: { color: colors.inkSoft },
+  panel: { gap: space.lg },
   segment: { gap: space.sm },
   form: { marginTop: space.xs },
   or: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginVertical: space.lg },
   orLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
   google: {
-    minHeight: 48,
+    minHeight: 46,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.line,
@@ -182,7 +188,6 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   },
   googleOff: { opacity: 0.5 },
   googlePressed: { opacity: 0.8 },
-  googleLabel: { fontFamily: fonts.sansSemi, fontSize: 15, color: colors.ink },
-  googleHint: { textAlign: 'center', marginTop: space.sm },
+  googleLabel: { fontFamily: fonts.sansSemi, fontSize: 14, color: colors.ink },
   eye: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
 })

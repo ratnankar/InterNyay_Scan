@@ -3,13 +3,11 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { Doc } from '@/api/types'
 import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
 import { formatDate } from '@/utils/format'
-import { Pill } from './ui'
 
 export function DocRow({ doc, onPress, context }: { doc: Doc; onPress: () => void; context?: string }) {
   const { colors, type } = useTheme()
   const styles = useStyles(makeStyles)
   const scan = doc.source === 'MOBILE_SCAN'
-  const searchable = doc.ocrStatus === 'DONE'
   const parts = [doc.type, formatDate(doc.uploadedAt ?? doc.date), doc.pageCount ? `${doc.pageCount} pg` : null].filter(Boolean)
   return (
     <Pressable
@@ -19,27 +17,17 @@ export function DocRow({ doc, onPress, context }: { doc: Doc; onPress: () => voi
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
       <View style={[styles.icon, scan && styles.iconScan]}>
-        <Feather name={scan ? 'camera' : 'file-text'} size={20} color={colors.barDeep} />
+        <Feather name={scan ? 'camera' : 'file-text'} size={17} color={colors.inkSoft} />
       </View>
       <View style={styles.body}>
-        <Text style={styles.name} numberOfLines={2}>
+        <Text style={styles.name} numberOfLines={1}>
           {doc.name}
         </Text>
         <Text style={type.small} numberOfLines={1}>
-          {parts.join('  ·  ')}
+          {[context, ...parts].filter(Boolean).join('  ·  ')}
         </Text>
-        {context ? (
-          <Text style={type.small} numberOfLines={1}>
-            {context}
-          </Text>
-        ) : null}
-        {scan ? (
-          <View style={styles.pill}>
-            <Pill label={searchable ? 'Searchable' : 'No text'} tone={searchable ? 'ok' : 'mute'} />
-          </View>
-        ) : null}
       </View>
-      <Feather name="more-vertical" size={20} color={colors.inkFaint} style={styles.more} />
+      <Feather name="more-horizontal" size={18} color={colors.inkFaint} style={styles.more} />
     </Pressable>
   )
 }
@@ -47,21 +35,17 @@ export function DocRow({ doc, onPress, context }: { doc: Doc; onPress: () => voi
 const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   row: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: space.md,
-    padding: space.md,
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.line,
-    marginBottom: space.sm,
-    minHeight: 64,
+    paddingVertical: space.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
+    minHeight: 60,
   },
-  icon: { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.paper, alignItems: 'center', justifyContent: 'center' },
+  icon: { width: 36, height: 36, borderRadius: radius.sm, backgroundColor: colors.barTint, alignItems: 'center', justifyContent: 'center' },
   iconScan: { backgroundColor: colors.barTint },
-  body: { flex: 1, gap: 2 },
-  name: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 21, color: colors.ink },
-  pill: { marginTop: space.xs },
+  body: { flex: 1, gap: 1 },
+  name: { fontFamily: fonts.sansMedium, fontSize: 15, lineHeight: 20, color: colors.ink },
   more: { alignSelf: 'center' },
-  pressed: { opacity: 0.75 },
+  pressed: { opacity: 0.6 },
 })

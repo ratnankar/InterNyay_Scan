@@ -28,9 +28,9 @@ export type TextBox = {
   rot: Rotation
 }
 
-export const PEN_COLORS = ['#14202E', '#D32F2F', '#1D4E89', '#2E7D32', '#F9A825', '#FFFFFF']
+export const PEN_COLORS = ['#0A1628', '#D32F2F', '#16386F', '#2E7D32', '#F9A825', '#FFFFFF']
 export const HIGHLIGHT_COLORS = ['#FFEB3B', '#69F0AE', '#FF80AB', '#80D8FF']
-export const TEXT_COLORS = ['#000000', '#D32F2F', '#1D4E89', '#2E7D32', '#FFFFFF']
+export const TEXT_COLORS = ['#000000', '#D32F2F', '#16386F', '#2E7D32', '#FFFFFF']
 
 export function shortEdge(width: number, height: number): number {
   return Math.max(1, Math.min(width, height))
@@ -100,4 +100,38 @@ export function simplifyPoints(points: number[], minDistance: number): number[] 
   }
   out.push(points[points.length - 2], points[points.length - 1])
   return out
+}
+
+// An erasing brush is drawn a little wider than it looks, with a soft edge, so the faint fringe
+// around ink and stains is covered too.
+export const ERASE_GROW = 1.12
+
+// Blur sizes (in pixels of the small working image) for filling a painted area from the paper around it.
+// Fine first, then wider ones for areas the fine one cannot reach, e.g. the middle of a large stamp.
+export function fillSigmas(brushPx: number, maxSigma: number): [number, number, number] {
+  const fine = Math.max(1.5, brushPx * 0.35)
+  const cap = Math.max(fine, maxSigma)
+  return [Math.min(fine, cap), Math.min(fine * 4, cap), Math.min(fine * 16, cap)]
+}
+
+export type PathOp = { op: 'M' | 'L' | 'Q'; v: number[] }
+
+// Turns a list of points into a smooth curve: each recorded point becomes a control point and the
+// curve passes through the midpoints between them, so brush strokes have no corners.
+export function curveOps(px: number[]): PathOp[] {
+  const n = Math.floor(px.length / 2)
+  if (n === 0) return []
+  const ops: PathOp[] = [{ op: 'M', v: [px[0], px[1]] }]
+  if (n === 1) return ops
+  if (n === 2) {
+    ops.push({ op: 'L', v: [px[2], px[3]] })
+    return ops
+  }
+  for (let i = 1; i < n - 1; i++) {
+    const cx = px[2 * i]
+    const cy = px[2 * i + 1]
+    ops.push({ op: 'Q', v: [cx, cy, (cx + px[2 * i + 2]) / 2, (cy + px[2 * i + 3]) / 2] })
+  }
+  ops.push({ op: 'L', v: [px[2 * n - 2], px[2 * n - 1]] })
+  return ops
 }

@@ -173,7 +173,7 @@ export default function Review() {
       <Screen edges={['top', 'bottom']}>
         <View style={styles.doneWrap}>
           <View style={styles.doneIcon}>
-            <Feather name="check" size={34} color={colors.onOk} />
+            <Feather name="check" size={26} color={colors.onOk} />
           </View>
           <Text style={[type.title, styles.center]} accessibilityRole="header">Uploaded to InterNyay</Text>
           <Text style={[type.body, styles.center]}>
@@ -185,9 +185,9 @@ export default function Review() {
               icon="camera"
               onPress={() => {
                 const t = useDraft.getState().target
-                useDraft.getState().reset()
                 router.dismissAll()
-                void startScan('camera', t)
+                useDraft.getState().reset()
+                setTimeout(() => void startScan('camera', t), 0)
               }}
             />
             <Button label="Done" variant="secondary" onPress={leave} />
@@ -215,10 +215,9 @@ export default function Review() {
             hint={`${draft.pages.length} ${draft.pages.length === 1 ? 'page' : 'pages'}`}
           />
 
-          <Text style={[type.heading, styles.sectionTop]}>Where to file it</Text>
-          <Text style={[type.small, styles.filingHint]}>Optional. Without a client or case, the PDF is saved to your documents.</Text>
-          <Card style={styles.group}>
-            <Row icon="tag" title="Category" subtitle={draft.category} onPress={locked ? undefined : () => setSheet('category')} right={<Feather name="chevron-right" size={20} color={colors.inkFaint} />} />
+          <Text style={[type.label, styles.sectionTop]}>Where to file it</Text>
+                    <Card style={styles.group}>
+            <Row icon="tag" title="Category" subtitle={draft.category} onPress={locked ? undefined : () => setSheet('category')} right={<Feather name="chevron-right" size={18} color={colors.inkFaint} />} />
             <Row
               icon="user"
               title="Client"
@@ -235,12 +234,12 @@ export default function Review() {
             />
           </Card>
 
-          <Text style={[type.heading, styles.sectionTop]}>Searchable text</Text>
+          <Text style={[type.label, styles.sectionTop]}>Searchable text</Text>
           <Card style={styles.group}>
             <View style={styles.ocrHead}>
               <View style={styles.flex}>
                 <Text style={type.heading}>Text recognition</Text>
-                <Text style={type.small}>Makes the PDF searchable. Runs on this device.</Text>
+                <Text style={type.small}>Runs on this device.</Text>
               </View>
               <Switch value={draft.ocrEnabled} onValueChange={draft.setOcrEnabled} disabled={locked} trackColor={{ true: colors.bar }} />
             </View>
@@ -257,7 +256,7 @@ export default function Review() {
             ) : null}
           </Card>
 
-          <Text style={[type.heading, styles.section]}>PDF quality</Text>
+          <Text style={[type.label, styles.section]}>PDF quality</Text>
           <Segmented<QualityId>
             value={quality}
             onChange={locked ? () => undefined : setQuality}
@@ -269,8 +268,7 @@ export default function Review() {
             <Button label="Preview PDF" icon="eye" variant="secondary" disabled={!prepared} loading={pdfBusy} onPress={() => void withPdf('preview')} style={styles.flex} />
             <Button label="Share or save" icon="share-2" variant="secondary" disabled={!prepared} loading={pdfBusy} onPress={() => void withPdf('share')} style={styles.flex} />
           </View>
-          <Text style={[type.small, styles.hint]}>PDFs made on the phone contain page images only. The copy saved in InterNyay is searchable.</Text>
-        </ScrollView>
+                  </ScrollView>
 
         <View style={styles.footer}>
           {uploadError ? <Banner tone="bad" message={`${uploadError} Your scan is saved in My Scans, so you can retry later.`} /> : null}
@@ -347,18 +345,17 @@ export default function Review() {
 const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   flex: { flex: 1 },
   content: { padding: space.lg, paddingBottom: space.xl },
-  group: { gap: space.sm, marginBottom: space.lg, paddingVertical: space.sm },
+  group: { gap: space.sm, marginBottom: space.lg, paddingVertical: space.xs, paddingHorizontal: space.md },
   ocrHead: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   gap: { gap: space.sm },
-  section: { marginTop: space.sm, marginBottom: space.sm },
-  sectionTop: { marginBottom: space.sm },
-  filingHint: { marginTop: -space.xs, marginBottom: space.sm },
-  hint: { marginTop: space.xs },
+  section: { marginTop: space.sm, marginBottom: space.xs },
+  sectionTop: { marginBottom: space.xs },
+    hint: { marginTop: space.xs },
   pdfActions: { flexDirection: 'row', gap: space.md, marginTop: space.lg },
   footer: { padding: space.lg, gap: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line, backgroundColor: colors.surface },
   error: { fontSize: 13, color: colors.seal },
   doneWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.lg },
-  doneIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.ok, alignItems: 'center', justifyContent: 'center' },
+  doneIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.ok, alignItems: 'center', justifyContent: 'center' },
   center: { textAlign: 'center' },
   doneActions: { alignSelf: 'stretch', gap: space.md, marginTop: space.md },
 })

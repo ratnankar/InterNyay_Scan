@@ -11,6 +11,8 @@ export class ApiError extends Error {
   }
 }
 
+const REQUEST_TIMEOUT_MS = 30_000
+
 let unauthorizedHandler: (() => void) | null = null
 
 export function setUnauthorizedHandler(handler: (() => void) | null) {
@@ -69,11 +71,25 @@ export async function request<T>(
     body = JSON.stringify(options.body)
   }
 
+  // A request that never answers must not leave a spinner on screen for ever.
+  const timeout = new AbortController()
+  const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS)
+  const outer = options.signal
+  const relay = () => timeout.abort()
+  if (outer) {
+    if (outer.aborted) timeout.abort()
+    else outer.addEventListener('abort', relay)
+  }
+
   let res: Response
   try {
-    res = await fetch(url, { method, headers, body, signal: options.signal })
+    res = await fetch(url, { method, headers, body, signal: timeout.signal })
   } catch {
-    throw new ApiError(0, 'Cannot reach InterNyay. Check your internet connection.')
+    if (outer?.aborted) throw new ApiError(0, 'Cancelled.')
+    throw new ApiError(0, timeout.signal.aborted ? 'InterNyay is taking too long to answer. Please try again.' : 'Cannot reach InterNyay. Check your internet connection.')
+  } finally {
+    clearTimeout(timer)
+    outer?.removeEventListener('abort', relay)
   }
 
   const renewed = res.headers.get('X-Refreshed-Token')

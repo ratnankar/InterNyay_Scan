@@ -45,7 +45,7 @@ export default function Profile() {
         </Text>
 
         <Card style={styles.account}>
-          <Avatar label={initials(user?.name)} />
+          <Avatar label={initials(user?.name)} size={44} />
           <View style={styles.accountText}>
             <Text style={type.heading} numberOfLines={1}>
               {user?.name ?? ''}
@@ -70,8 +70,7 @@ export default function Profile() {
                 { id: 'dark', label: 'Dark' },
               ]}
             />
-            <Text style={type.caption}>System follows the dark mode setting of your phone.</Text>
-          </View>
+                      </View>
         </Card>
 
         <Text style={[type.heading, styles.section]}>Scan settings</Text>
@@ -87,7 +86,7 @@ export default function Profile() {
                 { id: 'hi', label: 'Hindi' },
               ]}
             />
-            <Text style={type.caption}>Text is read on this device. Pages are not sent anywhere for recognition.</Text>
+            <Text style={type.caption}>Text is read on this device.</Text>
           </View>
           <View style={styles.divider} />
           <View style={styles.setting}>
@@ -103,8 +102,8 @@ export default function Profile() {
 
         <Text style={[type.heading, styles.section]}>Storage and account</Text>
         <View style={styles.actions}>
-          <Button label="Clear temporary files" variant="secondary" icon="trash" onPress={clearTemp} />
-          <Button label="Sign out" variant="danger" icon="log-out" onPress={confirmSignOut} />
+          <Button label="Clear temporary files" variant="secondary" onPress={clearTemp} />
+          <Button label="Sign out" variant="ghost" onPress={confirmSignOut} />
         </View>
         <Text style={[type.small, styles.version]}>InterNyay Scan 1.0.0</Text>
       </ScrollView>
@@ -113,12 +112,12 @@ export default function Profile() {
 }
 
 const makeStyles = ({ colors }: Theme) => StyleSheet.create({
-  content: { padding: space.lg, paddingBottom: space.xxl * 2 },
-  account: { flexDirection: 'row', alignItems: 'center', gap: space.lg, marginTop: space.md },
+  content: { paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.xxl * 2 },
+  account: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.md, borderWidth: 0, paddingHorizontal: 0 },
   accountText: { flex: 1, gap: 2 },
-  section: { marginTop: space.xl, marginBottom: space.sm },
+  section: { marginTop: space.xl, marginBottom: space.sm, fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.8, color: colors.inkFaint },
   settings: { padding: 0 },
-  setting: { gap: space.sm, padding: space.lg },
+  setting: { gap: space.sm, padding: space.md },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
   actions: { gap: space.md },
   version: { textAlign: 'center', marginTop: space.xl, color: colors.inkFaint },
