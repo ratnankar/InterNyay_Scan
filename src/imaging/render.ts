@@ -123,7 +123,7 @@ const cache = new Map<string, SkImage>()
 const CACHE_LIMIT = 3
 
 // keep = false decodes the image without remembering it (used for one-off analysis of small stills).
-export async function loadImage(uri: string, keep = true): Promise<SkImage> {
+async function loadImage(uri: string, keep = true): Promise<SkImage> {
   const hit = cache.get(uri)
   if (hit) {
     cache.delete(uri)
@@ -581,17 +581,4 @@ export function detectQuadCached(uri: string, size: { width: number; height: num
 
 export function rememberQuad(uri: string, quad: Quad | null) {
   detections.set(uri, Promise.resolve(quad))
-}
-
-const LIVE_EDGE = 240
-
-// One look at a still from the camera: the page outline (in pixels of the returned size) or null.
-export async function detectLive(uri: string): Promise<{ quad: Quad | null; width: number; height: number }> {
-  const shrunk = await ImageManipulator.manipulateAsync(uri, [{ resize: { width: LIVE_EDGE } }], { compress: 0.6, format: ImageManipulator.SaveFormat.JPEG })
-  try {
-    const image = await loadImage(shrunk.uri, false)
-    return { quad: quadFromImage(image, LIVE_EDGE, true), width: image.width(), height: image.height() }
-  } finally {
-    dropTemp(shrunk.uri)
-  }
 }

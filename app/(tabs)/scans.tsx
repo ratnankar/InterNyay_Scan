@@ -8,7 +8,7 @@ import { DocActions } from '@/components/DocActions'
 import { DocRow } from '@/components/DocRow'
 import { PickerSheet } from '@/components/Sheet'
 import { Banner, Button, Card, Chip, EmptyState, ListLabel, Pill, ProgressBar, Screen, SearchBar, SkeletonRows } from '@/components/ui'
-import { type Theme, space, useStyles, useTheme } from '@/theme'
+import { space, useStyles, useTheme } from '@/theme'
 import { discardPending, type ScanRow } from '@/upload/pending'
 import { useUploadProgress } from '@/upload/progress'
 import { runUpload } from '@/upload/run'
@@ -229,7 +229,7 @@ export default function MyScans() {
   )
 }
 
-const makeStyles = ({ colors }: Theme) => StyleSheet.create({
+const makeStyles = () => StyleSheet.create({
   content: { padding: space.lg, paddingBottom: space.xxl * 2 },
   title: { marginBottom: space.md },
   chips: { gap: space.sm, paddingVertical: space.md },

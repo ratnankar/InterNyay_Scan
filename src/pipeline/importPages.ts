@@ -2,7 +2,6 @@ import { Directory, File, Paths } from 'expo-file-system'
 import * as DocumentPicker from 'expo-document-picker'
 import * as ImagePicker from 'expo-image-picker'
 import * as ImageManipulator from 'expo-image-manipulator'
-import DocumentScanner, { ResponseType, ScanDocumentResponseStatus } from 'react-native-document-scanner-plugin'
 import PdfThumbnail from 'react-native-pdf-thumbnail'
 import { WORKING_EDGE } from '@/constants'
 import { detectQuad, forgetImage, rememberQuad } from '@/imaging/render'
@@ -81,18 +80,6 @@ function removeScannerTemp(uri: string) {
   }
 }
 
-async function captureWithCamera(sessionId: string): Promise<EditPage[]> {
-  const permission = await ImagePicker.requestCameraPermissionsAsync()
-  if (!permission.granted) throw new Error('Allow camera access for InterNyay Scan in your phone settings to scan documents.')
-  const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1, exif: false })
-  if (result.canceled) return []
-  const pages: EditPage[] = []
-  for (const asset of result.assets) {
-    pages.push(await normalize(asset.uri, sessionId, true))
-  }
-  return pages
-}
-
 export type CropRect = { originX: number; originY: number; width: number; height: number }
 
 export async function pageFromPhoto(uri: string, sessionId: string, crop: CropRect | null, detect = true): Promise<EditPage> {
@@ -109,27 +96,6 @@ export async function pageFromPhoto(uri: string, sessionId: string, crop: CropRe
   removeScannerTemp(cropped.uri)
   removeScannerTemp(uri)
   return page
-}
-
-export async function scanWithCamera(sessionId: string, max: number): Promise<EditPage[]> {
-  if (max <= 0) return []
-  let response
-  try {
-    response = await DocumentScanner.scanDocument({
-      maxNumDocuments: max,
-      croppedImageQuality: 100,
-      responseType: ResponseType.ImageFilePath,
-    })
-  } catch {
-    return captureWithCamera(sessionId)
-  }
-  if (response.status !== ScanDocumentResponseStatus.Success || !response.scannedImages) return []
-  const pages: EditPage[] = []
-  for (const uri of response.scannedImages) {
-    pages.push(await normalize(uri, sessionId, false))
-    removeScannerTemp(uri)
-  }
-  return pages
 }
 
 export async function importFromGallery(sessionId: string, max: number): Promise<EditPage[]> {

@@ -1,5 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system'
-import { buildUrl, handleSession, messageFrom, ApiError } from './http'
+import { buildUrl, handleSession, ApiError } from './http'
 import { sameSize } from './sameSize'
 import { getToken } from '@/auth/token'
 import { safeFileName } from '@/utils/format'
@@ -99,4 +99,3 @@ export function clearDownloads() {
   }
 }
 
-export { messageFrom }

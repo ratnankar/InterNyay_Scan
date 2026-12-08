@@ -30,7 +30,7 @@ export function buildUrl(path: string, params?: Params): string {
   return `${API_BASE}${path}${query ? `?${query}` : ''}`
 }
 
-export async function messageFrom(res: Response): Promise<string> {
+async function messageFrom(res: Response): Promise<string> {
   try {
     const data = await res.json()
     if (data && typeof data.message === 'string' && data.message.length > 0) return data.message

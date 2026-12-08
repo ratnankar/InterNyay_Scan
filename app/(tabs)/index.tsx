@@ -29,7 +29,7 @@ function today(): string {
   }
 }
 
-function ImportTile({ icon, label, hint, onPress }: { icon: 'image' | 'file' | 'type'; label: string; hint: string; onPress: () => void }) {
+function ImportTile({ icon, label, hint, onPress }: { icon: 'image' | 'file' | 'type' | 'credit-card'; label: string; hint: string; onPress: () => void }) {
   const { colors } = useTheme()
   const styles = useStyles(makeStyles)
   return (
@@ -115,7 +115,8 @@ export default function Home() {
             <ImportTile icon="file" label="PDF" hint="From files" onPress={() => void startScan('pdf')} />
           </View>
           <View style={styles.tileRow}>
-            <ImportTile icon="type" label="Read text (OCR)" hint="From any PDF or photo" onPress={() => router.push({ pathname: '/ocr', params: { pick: '1' } })} />
+            <ImportTile icon="credit-card" label="ID card" hint="Camera" onPress={() => void startScan('id')} />
+            <ImportTile icon="type" label="Read text" hint="OCR" onPress={() => router.push({ pathname: '/ocr', params: { pick: '1' } })} />
           </View>
         </View>
 

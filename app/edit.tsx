@@ -10,7 +10,6 @@ import { Button, Header, Screen } from '@/components/ui'
 import { usePreview } from '@/imaging/usePreview'
 import { exportDraftPdf } from '@/pdf/exportDraft'
 import { previewPdf, sharePdf } from '@/pdf/localPdf'
-import { scanWithCamera } from '@/pipeline/importPages'
 import type { EditPage } from '@/pipeline/types'
 import { useDraft } from '@/store/draft'
 import { useSettings } from '@/store/settings'
@@ -71,7 +70,7 @@ export default function Edit() {
   const pages = useDraft((s) => s.pages)
   const selectedId = useDraft((s) => s.selectedId)
   const sessionId = useDraft((s) => s.sessionId)
-  const { select, updatePage, applyToAll, rotatePage, removePage, movePage, replacePage, reset } = useDraft.getState()
+  const { select, updatePage, applyToAll, rotatePage, removePage, movePage, reset } = useDraft.getState()
   const quality = useSettings((s) => s.quality)
   const name = useDraft((s) => s.name)
 
@@ -124,17 +123,7 @@ export default function Edit() {
       },
     ])
 
-  const retake = async () => {
-    setBusy(true)
-    try {
-      const fresh = await scanWithCamera(sessionId, 1)
-      if (fresh[0]) replacePage(page.id, fresh[0])
-    } catch (e) {
-      Alert.alert('Could not retake', e instanceof Error ? e.message : 'Please try again.')
-    } finally {
-      setBusy(false)
-    }
-  }
+  const retake = () => router.push({ pathname: '/camera', params: { retake: page.id } })
 
   const hasMarks = page.strokes.length > 0 || page.texts.length > 0
 
@@ -248,7 +237,7 @@ export default function Edit() {
       ) : null}
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.toolScroll} contentContainerStyle={styles.tools}>
-        <Tool icon={{ set: 'feather', name: 'refresh-ccw' }} label="Retake" onPress={() => void retake()} />
+        <Tool icon={{ set: 'feather', name: 'refresh-ccw' }} label="Retake" onPress={retake} />
         <Tool icon={{ set: 'feather', name: 'crop' }} label="Crop" onPress={crop} />
         <Tool icon={{ set: 'feather', name: 'rotate-cw' }} label="Rotate" onPress={() => rotatePage(page.id)} />
         <Tool icon={{ set: 'feather', name: 'type' }} label="Add text" onPress={() => annotate('text')} />

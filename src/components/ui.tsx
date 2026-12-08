@@ -61,7 +61,6 @@ export function Header({
         {title}
       </Text>
       <View style={[styles.headerSide, styles.headerRight, sideWidth ? { width: sideWidth } : null]}>{right}</View>
-      <View style={styles.headerAccent} pointerEvents="none" />
     </View>
   )
 }
@@ -495,7 +494,6 @@ export function Row({
 const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.paper },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm, height: 56 },
-  headerAccent: { position: 'absolute', bottom: 0, left: '50%', marginLeft: -14, width: 28, height: 2, borderRadius: 1, backgroundColor: colors.gold, opacity: 0.8 },
   headerSide: { width: 108, justifyContent: 'center' },
   back: { width: hit, height: hit, alignItems: 'center', justifyContent: 'center' },
   headerRight: { alignItems: 'flex-end' },

@@ -1,4 +1,4 @@
-import { File } from 'expo-file-system'
+import { type Directory, File } from 'expo-file-system'
 import { QUALITY, type QualityId } from '@/constants'
 import type { FilterId } from '@/imaging/filters'
 import { renderToFile } from '@/imaging/render'
@@ -24,7 +24,7 @@ function removeFile(file: File) {
   }
 }
 
-async function readPage(page: EditPage, out: { uri: string; width: number; height: number }, index: number, dir: File, language: OcrLanguage): Promise<OcrPage> {
+async function readPage(page: EditPage, out: { uri: string; width: number; height: number }, index: number, dir: Directory, language: OcrLanguage): Promise<OcrPage> {
   const longest = Math.max(out.width, out.height)
   const clean = CLEAN_FILTERS.includes(page.filter)
   if (clean && longest >= OCR_EDGE) return recognizeImage(out.uri, out.width, out.height, language)

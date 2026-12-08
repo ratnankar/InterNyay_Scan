@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react'
 import { Image, type LayoutChangeEvent, PanResponder, StyleSheet, View } from 'react-native'
 import { type PickWord, nearestWord, rangeBetween, selectionExtent, wordAt } from '@/ocr/select'
 import { type Theme, useStyles } from '@/theme'
@@ -39,7 +39,7 @@ export function SelectableImage({ uri, width, height, words, selected, onChange,
   live.current = { words, selected, scale: fit, onChange, z: view.z, frame, pageH, view, onZoomChange }
   const drag = useRef({ anchor: -1, base: new Set<number>(), moved: false, startX: 0, startY: 0 })
   const grab = useRef<{ fixed: number; px: number; py: number } | null>(null)
-  const box = useRef<View>(null)
+  const box = useRef<ComponentRef<typeof View>>(null)
   const origin = useRef({ x: 0, y: 0 })
 
   const clampView = (z: number, x: number, y: number): View2 => {

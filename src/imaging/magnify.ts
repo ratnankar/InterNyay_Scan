@@ -6,7 +6,7 @@ const LENS_GAP = 22
 const LENS_MAX_PX = 4000
 const MIN_SPAN = 40
 
-export function clamp(value: number, low: number, high: number): number {
+function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }
 

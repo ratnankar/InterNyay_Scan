@@ -37,6 +37,12 @@
       "@react-native-google-signin/google-signin",
       "./plugins/withLowMemoryGradle",
       [
+        "react-native-document-scanner-plugin",
+        {
+          "cameraPermission": "InterNyay Scan uses the camera to scan your legal documents."
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "ios": {
@@ -44,23 +50,11 @@
           },
           "android": {
             "minSdkVersion": 26,
-            "buildArchs": ["arm64-v8a"],
+            "buildArchs": [
+              "arm64-v8a"
+            ],
             "usesCleartextTraffic": false
           }
-        }
-      ],
-      [
-        "react-native-document-scanner-plugin",
-        {
-          "cameraPermission": "InterNyay Scan uses the camera to scan your legal documents."
-        }
-      ],
-      [
-        "expo-camera",
-        {
-          "cameraPermission": "InterNyay Scan uses the camera to scan your legal documents.",
-          "microphonePermission": false,
-          "recordAudioAndroid": false
         }
       ],
       [
@@ -104,6 +98,6 @@
         "projectId": "fb32e8e7-ac95-4c9b-80ab-f9e2a2fa86d6"
       }
     },
-    "owner": "ratnankarr"
+    "owner": "internyay1"
   }
 }

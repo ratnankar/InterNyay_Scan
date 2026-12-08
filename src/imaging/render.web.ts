@@ -6,9 +6,6 @@ export type { PageParams, Rendered } from './types'
 
 const UNSUPPORTED = 'Image editing is not available in the web build yet.'
 
-export async function loadImage(_uri: string): Promise<never> {
-  throw new Error(UNSUPPORTED)
-}
 export function forgetImage(_uri: string) {}
 export function clearImageCache() {}
 export function measureText(box: TextBox, contentW: number, _contentH: number): { width: number; height: number } {
@@ -27,6 +24,3 @@ export async function detectQuadCached(_uri: string, _size: { width: number; hei
   return null
 }
 export function rememberQuad(_uri: string, _quad: Quad | null) {}
-export async function detectLive(_uri: string): Promise<{ quad: Quad | null; width: number; height: number }> {
-  return { quad: null, width: 1, height: 1 }
-}

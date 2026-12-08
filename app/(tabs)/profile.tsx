@@ -104,7 +104,6 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   section: { marginTop: space.xl, marginBottom: space.sm },
   settings: { padding: 0 },
   setting: { gap: space.sm, padding: space.lg },
-  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
   actions: { gap: space.md },
   version: { textAlign: 'center', marginTop: space.xl, color: colors.inkFaint },
 })

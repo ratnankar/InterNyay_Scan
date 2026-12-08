@@ -1,3 +1,5 @@
+'worklet'
+
 export type Point = { x: number; y: number }
 export type Quad = [Point, Point, Point, Point]
 
@@ -10,7 +12,7 @@ export function rectQuad(width: number, height: number): Quad {
   ]
 }
 
-export function distance(a: Point, b: Point): number {
+function distance(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y)
 }
 

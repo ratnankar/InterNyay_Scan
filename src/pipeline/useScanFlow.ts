@@ -5,8 +5,8 @@ import { useDraft, type Target } from '@/store/draft'
 import { importFromGallery, importFromPdf } from './importPages'
 import type { EditPage } from './types'
 
-type Source = 'camera' | 'gallery' | 'pdf'
-type ImportSource = Exclude<Source, 'camera'>
+type Source = 'camera' | 'id' | 'gallery' | 'pdf'
+type ImportSource = Exclude<Source, 'camera' | 'id'>
 
 async function collectPages(source: ImportSource): Promise<EditPage[]> {
   const { sessionId, pages } = useDraft.getState()
@@ -25,13 +25,13 @@ async function collectPages(source: ImportSource): Promise<EditPage[]> {
   }
 }
 
-function openCamera() {
-  router.push('/camera')
+function openCamera(source: 'camera' | 'id') {
+  router.push(source === 'id' ? { pathname: '/camera', params: { mode: 'id' } } : '/camera')
 }
 
 export async function startScan(source: Source = 'camera', target?: Partial<Target>) {
   const draft = useDraft.getState()
-  if (source === 'camera') {
+  if (source === 'camera' || source === 'id') {
     if (draft.pages.length > 0) {
       Alert.alert('Unfinished scan', 'You have pages from a previous scan that were not saved.', [
         { text: 'Resume editing', onPress: () => router.push('/edit') },
@@ -41,7 +41,7 @@ export async function startScan(source: Source = 'camera', target?: Partial<Targ
           onPress: () => {
             useDraft.getState().reset()
             if (target) useDraft.getState().setTarget(target)
-            openCamera()
+            openCamera(source)
           },
         },
         { text: 'Cancel', style: 'cancel' },
@@ -49,7 +49,7 @@ export async function startScan(source: Source = 'camera', target?: Partial<Targ
       return
     }
     if (target) draft.setTarget(target)
-    openCamera()
+    openCamera(source)
     return
   }
   if (draft.pages.length === 0 && target) draft.setTarget(target)

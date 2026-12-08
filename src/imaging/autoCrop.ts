@@ -1,3 +1,5 @@
+'worklet'
+
 import { type Point, type Quad, polygonArea } from './geometry'
 
 export function rgbaToGray(rgba: ArrayLike<number>, width: number, height: number): Uint8Array {
@@ -380,6 +382,42 @@ function centerFactor(q: Quad, width: number, height: number): number {
   return 1 - Math.min(0.12, (dx + dy) * 0.25)
 }
 
+const EDGE_HIT = 6
+
+function sideSupport(gray: Uint8Array, width: number, height: number, a: Point, b: Point): number {
+  const len = Math.hypot(b.x - a.x, b.y - a.y)
+  if (len < 1) return 0
+  const ux = (b.x - a.x) / len
+  const uy = (b.y - a.y) / len
+  const nx = -uy
+  const ny = ux
+  const steps = Math.max(8, Math.round(len / 2.5))
+  let bright = 0
+  let dark = 0
+  let count = 0
+  for (let k = 1; k < steps; k++) {
+    const t = (k / steps) * len
+    const x = a.x + ux * t
+    const y = a.y + uy * t
+    if (x < 3 || y < 3 || x > width - 4 || y > height - 4) continue
+    let best = 0
+    for (let o = -2; o <= 2; o++) {
+      const g = sampleGray(gray, width, height, x + nx * (o + 1.5), y + ny * (o + 1.5)) - sampleGray(gray, width, height, x + nx * (o - 1.5), y + ny * (o - 1.5))
+      if (Math.abs(g) > Math.abs(best)) best = g
+    }
+    if (best >= EDGE_HIT) bright++
+    else if (best <= -EDGE_HIT) dark++
+    count++
+  }
+  return count < 6 ? 0.6 : Math.max(bright, dark) / count
+}
+
+export function quadSupport(gray: Uint8Array, width: number, height: number, q: Quad): number[] {
+  const out: number[] = []
+  for (let i = 0; i < 4; i++) out.push(sideSupport(gray, width, height, q[i], q[(i + 1) % 4]))
+  return out
+}
+
 type Attempt = { status: 'skip' } | { status: 'retry' } | { status: 'ok'; found: Candidate }
 
 function candidateQuad(map: Uint8Array, width: number, height: number, mask: Uint8Array): Attempt {
@@ -623,7 +661,8 @@ function houghLines(grad: Gradient, width: number, height: number, sign: 1 | -1,
     }
   }
   if (top <= 0) return []
-  const floor = Math.max(top * 0.08, 150)
+  const scale = Math.min(width, height) / 240
+  const floor = Math.max(top * 0.08, 150 * scale)
   const found: EdgeLine[] = []
   for (let b = 0; b < PHI_BINS; b++) {
     for (let r = 2; r < rhoBins - 2; r++) {
@@ -651,7 +690,7 @@ function houghLines(grad: Gradient, width: number, height: number, sign: 1 | -1,
     for (const k of kept) {
       let da = Math.abs(f.phi - k.phi)
       if (da > Math.PI) da = Math.PI * 2 - da
-      if (da < 0.14 && Math.abs(f.rho - k.rho) < 9) {
+      if (da < 0.14 && Math.abs(f.rho - k.rho) < 9 * Math.max(0.5, scale)) {
         near = true
         break
       }
@@ -739,12 +778,12 @@ function stretchSupport(t: LineTrace, p: Point, q: Point): number {
   return (t.hits[to + 1] - t.hits[from]) / seen
 }
 
-function bestQuadFromLines(grad: Gradient, width: number, height: number, sign: 1 | -1): Candidate | null {
+function bestQuadFromLines(grad: Gradient, width: number, height: number, sign: 1 | -1, keep: number): Candidate[] {
   const minRun = Math.min(width, height) * 0.2
   const traced = houghLines(grad, width, height, sign, 60)
     .map((line) => traceLine(grad, width, height, line, sign))
     .filter((t) => t.run >= minRun)
-  if (traced.length < 4) return null
+  if (traced.length < 4) return []
   // Text rows give many long, parallel lines inside the page. Keep the longest ones overall, and in every
   // 30 degree direction also the outermost long one, which is where a page edge sits.
   const byRun = [...traced].sort((p, q) => q.run - p.run)
@@ -765,7 +804,7 @@ function bestQuadFromLines(grad: Gradient, width: number, height: number, sign: 
     if (g < 0) g += Math.PI * 2
     return g > 0.7 && g < 2.45
   }
-  let best: Candidate | null = null
+  const best: Candidate[] = []
   for (let i = 0; i < n - 3; i++) {
     for (let j = i + 1; j < n - 2; j++) {
       if (!gapOk(lines[i].line.phi, lines[j].line.phi)) continue
@@ -791,7 +830,12 @@ function bestQuadFromLines(grad: Gradient, width: number, height: number, sign: 
           for (let c = 0; c < 4; c++) product *= Math.max(0.05, stretchSupport(set[c], corners[(c + 3) % 4], corners[c]))
           const support = Math.pow(product, 0.25)
           const score = support * (0.75 + 0.25 * Math.sqrt(area / frame)) * quadAspectFactor(quad)
-          if (!best || score > best.score) best = { quad, score, map: new Uint8Array(0) }
+          if (best.length < keep || score > best[best.length - 1].score) {
+            let at = best.length
+            while (at > 0 && best[at - 1].score < score) at--
+            best.splice(at, 0, { quad, score, map: new Uint8Array(0) })
+            if (best.length > keep) best.pop()
+          }
         }
       }
     }
@@ -799,44 +843,167 @@ function bestQuadFromLines(grad: Gradient, width: number, height: number, sign: 
   return best
 }
 
-export function findDocumentQuad(gray: Uint8Array, width: number, height: number, fast = false, rgba?: ArrayLike<number>): Quad | null {
-  // Good enough to stop looking: a clear page found by the first, cheapest tries.
-  const GOOD = 0.9
-  const state: { best: Candidate | null } = { best: null }
-  const take = (found: Candidate | null) => {
-    if (found && (!state.best || found.score > state.best.score)) state.best = found
+function supportOf(map: Uint8Array, width: number, height: number, q: Quad): { min: number; mean: number } {
+  const sides = quadSupport(map, width, height, q)
+  let product = 1
+  let min = 1
+  for (const v of sides) {
+    product *= Math.max(0.05, v)
+    if (v < min) min = v
   }
-  const bestScore = () => state.best?.score ?? 0
-  const run = (map: Uint8Array, mask: Uint8Array) => take(evaluate(map, width, height, mask, !fast))
+  return { min, mean: Math.pow(product, 0.25) }
+}
+
+function cornerSkew(q: Quad): number {
+  let worst = 0
+  for (let i = 0; i < 4; i++) {
+    const a = q[(i + 3) % 4]
+    const b = q[i]
+    const c = q[(i + 1) % 4]
+    const la = Math.hypot(a.x - b.x, a.y - b.y)
+    const lc = Math.hypot(c.x - b.x, c.y - b.y)
+    if (la < 1 || lc < 1) return 1
+    worst = Math.max(worst, Math.abs(((a.x - b.x) * (c.x - b.x) + (a.y - b.y) * (c.y - b.y)) / (la * lc)))
+  }
+  return worst
+}
+
+function squareness(q: Quad): number {
+  return 1 - 0.4 * Math.min(1, Math.max(0, (cornerSkew(q) - 0.35) / 0.35))
+}
+
+function clampQuadTo(q: Quad, width: number, height: number): Quad {
+  const maxX = width - 1
+  const maxY = height - 1
+  return q.map((p) => ({ x: Math.min(maxX, Math.max(0, p.x)), y: Math.min(maxY, Math.max(0, p.y)) })) as Quad
+}
+
+export type Detection = { quad: Quad; score: number }
+
+// ---- Comparing the shapes against each other -----------------------------------------------------------
+// Every method scores itself differently, so all shapes are judged again here in one way. A side counts
+// when the picture differs between a little inside and a little outside it. A printed border or table rule
+// has paper on both sides, so it scores low; the real edge of the page does not.
+
+const STEP_REACH = 5
+
+function sideStep(gray: Uint8Array, width: number, height: number, a: Point, b: Point): number {
+  const len = Math.hypot(b.x - a.x, b.y - a.y)
+  if (len < 1) return 0
+  const ux = (b.x - a.x) / len
+  const uy = (b.y - a.y) / len
+  const steps = Math.max(8, Math.round(len / 4))
+  let bright = 0
+  let dark = 0
+  let count = 0
+  for (let k = 1; k < steps; k++) {
+    const t = (k / steps) * len
+    const x = a.x + ux * t
+    const y = a.y + uy * t
+    if (x < STEP_REACH || y < STEP_REACH || x > width - 1 - STEP_REACH || y > height - 1 - STEP_REACH) continue
+    const d =
+      sampleGray(gray, width, height, x - uy * STEP_REACH, y + ux * STEP_REACH) -
+      sampleGray(gray, width, height, x + uy * STEP_REACH, y - ux * STEP_REACH)
+    if (d >= EDGE_HIT) bright++
+    else if (d <= -EDGE_HIT) dark++
+    count++
+  }
+  return count < 6 ? 0.5 : Math.max(bright, dark) / count
+}
+
+function pageRank(gray: Uint8Array, width: number, height: number, c: Candidate): number {
+  const q = c.quad
+  let step = 1
+  for (let i = 0; i < 4; i++) step *= Math.max(0.05, sideStep(gray, width, height, q[i], q[(i + 1) % 4]))
+  const edge = supportOf(c.map, width, height, q).mean
+  const size = Math.sqrt(polygonArea(q) / (width * height))
+  return Math.pow(step, 0.25) * edge * (0.45 + 0.55 * size) * quadAspectFactor(q) * squareness(q) * centerFactor(q, width, height)
+}
+
+
+
+export function refineOn(q: Quad, gray: Uint8Array, width: number, height: number): Quad {
+  return clampQuadTo(refineQuad(q, gray, width, height), width, height)
+}
+
+// A dark band across the top or bottom of a page (a letterhead, a certificate heading) looks like the end
+// of the page. It is not when the two neighbouring sides carry straight on past it and a further edge
+// closes them off, so each side is pushed out to the farthest place where that holds.
+function extendQuad(gray: Uint8Array, width: number, height: number, quad: Quad): Quad {
+  let out = quad
+  for (let i = 0; i < 4; i++) {
+    const a = out[i]
+    const b = out[(i + 1) % 4]
+    const before = out[(i + 3) % 4]
+    const after = out[(i + 2) % 4]
+    const lenA = Math.hypot(a.x - before.x, a.y - before.y)
+    const lenB = Math.hypot(b.x - after.x, b.y - after.y)
+    if (lenA < 1 || lenB < 1) continue
+    let best: Quad | null = null
+    for (let d = 8; d <= Math.min(lenA, lenB) * 0.35; d += 2) {
+      const na = { x: a.x + ((a.x - before.x) / lenA) * d, y: a.y + ((a.y - before.y) / lenA) * d }
+      const nb = { x: b.x + ((b.x - after.x) / lenB) * d, y: b.y + ((b.y - after.y) / lenB) * d }
+      if (na.x < 0 || na.y < 0 || nb.x < 0 || nb.y < 0 || na.x > width - 1 || nb.x > width - 1 || na.y > height - 1 || nb.y > height - 1) break
+      if (sideStep(gray, width, height, na, nb) < 0.8) continue
+      if (sideStep(gray, width, height, a, na) < 0.8 || sideStep(gray, width, height, nb, b) < 0.8) continue
+      const next: Quad = [out[0], out[1], out[2], out[3]]
+      next[i] = na
+      next[(i + 1) % 4] = nb
+      best = next
+    }
+    if (best) out = best
+  }
+  return out
+}
+
+export function detectDocument(gray: Uint8Array, width: number, height: number, fast = false, rgba?: ArrayLike<number>, refine = true): Detection | null {
+  const found: Candidate[] = []
+  const run = (map: Uint8Array, mask: Uint8Array) => {
+    const c = evaluate(map, width, height, mask, !fast)
+    if (c) found.push(c)
+  }
 
   const base = otsuThreshold(gray)
   run(gray, thresholdMask(gray, base, true))
-  if (bestScore() < GOOD) run(gray, thresholdMask(gray, base, false))
-  if (rgba && rgba.length >= width * height * 4 && bestScore() < GOOD) {
+  run(gray, thresholdMask(gray, base, false))
+  if (rgba && rgba.length >= width * height * 4) {
     const distance = backgroundDistance(rgba, width, height)
     const split = midpointSplit(distance)
     if (split.gap >= 24) run(distance, thresholdMask(distance, split.threshold, true))
   }
-  if (!fast && bestScore() < GOOD) {
+  if (!fast) {
     run(gray, thresholdMask(gray, base - 16, true))
     run(gray, thresholdMask(gray, base + 16, true))
   }
 
-  let grad: Gradient | null = null
-  const edges = () => (grad ??= gradients(gray, width, height))
-  if (bestScore() < 0.8) {
-    // Faint edges: the page and what it lies on are nearly the same shade.
-    const byEdges = bestQuadFromLines(edges(), width, height, 1)
-    if (byEdges && byEdges.score >= 0.5 && byEdges.score > bestScore()) state.best = { ...byEdges, map: gray }
+  const grad = gradients(gray, width, height)
+  for (const c of bestQuadFromLines(grad, width, height, 1, fast ? 8 : 24)) {
+    if (c.score >= 0.5) found.push({ quad: c.quad, score: c.score, map: gray })
   }
-  if (!fast && bestScore() < 0.6) {
-    const enclosed = edgeEnclosedMask(edges().mag, width, height)
-    if (enclosed) take(evaluate(gray, width, height, enclosed, true))
+  if (!fast) {
+    const enclosed = edgeEnclosedMask(grad.mag, width, height)
+    if (enclosed) run(gray, enclosed)
   }
-  const chosen = state.best
-  if (!chosen || chosen.score < 0.4) return null
-  const refined = refineQuad(chosen.quad, chosen.map, width, height)
-  const maxX = width - 1
-  const maxY = height - 1
-  return refined.map((p) => ({ x: Math.min(maxX, Math.max(0, p.x)), y: Math.min(maxY, Math.max(0, p.y)) })) as Quad
+
+  let chosen: Candidate | null = null
+  let top = 0
+  for (const c of found) {
+    if (c.score < 0.4 || supportOf(c.map, width, height, c.quad).min < 0.3) continue
+    const rank = pageRank(gray, width, height, c) + 0.15 * c.score
+    if (rank > top) {
+      top = rank
+      chosen = c
+    }
+  }
+  if (!chosen) return null
+  const final = supportOf(chosen.map, width, height, chosen.quad)
+  const whole = extendQuad(gray, width, height, chosen.quad)
+  // An extended side is snapped to the edge on the brightness picture, where it was found.
+  const map = whole === chosen.quad ? chosen.map : gray
+  const refined = refine ? clampQuadTo(refineQuad(whole, map, width, height), width, height) : whole
+  return { quad: refined, score: chosen.score * (0.7 + 0.3 * final.mean) * squareness(refined) }
+}
+
+export function findDocumentQuad(gray: Uint8Array, width: number, height: number, fast = false, rgba?: ArrayLike<number>): Quad | null {
+  return detectDocument(gray, width, height, fast, rgba)?.quad ?? null
 }
