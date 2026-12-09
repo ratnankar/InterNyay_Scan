@@ -60,7 +60,6 @@ export function SelectableImage({ uri, width, height, words, selected, onChange,
   useEffect(() => {
     if (frame.w === 0) return
     put(clampView(live.current.view.z, live.current.view.x, live.current.view.y))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frame.w, frame.h, pageH])
 
   // The Zoom in / Fit page button: zoom about the centre of the frame.
@@ -108,7 +107,6 @@ export function SelectableImage({ uri, width, height, words, selected, onChange,
           live.current.onChange(next)
         },
       }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   )
 

@@ -9,18 +9,26 @@ export type TrackerResult = {
   steady: boolean
 }
 
-const SURE = 0.85
+const SURE = 0.76
 const VERY_SURE = 0.9
 const FAR = 0.3
 const AGREE = 0.08
 const TINY = 0.006
 const STEADY = 0.025
-const LOST_MS = 800
+const LOST_MS = 700
+const AVERAGED = 3
+
+// Corner-by-corner mean of looks that all point at the same page.
+function averageQuads(list: Quad[]): Quad {
+  const mean = (i: number) => ({ x: list.reduce((t, q) => t + q[i].x, 0) / list.length, y: list.reduce((t, q) => t + q[i].y, 0) / list.length })
+  return [mean(0), mean(1), mean(2), mean(3)]
+}
 
 export function createLiveTracker(width: number) {
   let shown: Quad | null = null
   let pending: Quad | null = null
   let last: Quad | null = null
+  let recent: Quad[] = []
   let stable = 0
   let lastGood = 0
   let found = false
@@ -34,6 +42,7 @@ export function createLiveTracker(width: number) {
           shown = null
           pending = null
           last = null
+          recent = []
           stable = 0
           found = false
           return { aim: null, jump: false, clear: true, found: false, steady: false }
@@ -54,12 +63,17 @@ export function createLiveTracker(width: number) {
       pending = null
       lastGood = now
       found = true
-      stable = last && quadShift(last, view) < width * STEADY ? stable + 1 : 0
+      const same = last !== null && quadShift(last, view) < width * STEADY
+      stable = same ? stable + 1 : 0
       last = view
-      const tiny = shown !== null && quadShift(shown, view) < width * TINY
+      // While the page holds still, the last few looks are averaged, so the box does not tremble from look to look;
+      // as soon as the page moves, the newest look alone is followed.
+      recent = same ? [...recent, view].slice(-AVERAGED) : [view]
+      const smooth = averageQuads(recent)
+      const tiny = shown !== null && quadShift(shown, smooth) < width * TINY
       if (tiny) return idle()
-      shown = view
-      return idle(view, jump)
+      shown = smooth
+      return idle(smooth, jump)
     },
     isSteady() {
       return stable >= 1
@@ -68,6 +82,7 @@ export function createLiveTracker(width: number) {
       shown = null
       pending = null
       last = null
+      recent = []
       stable = 0
       lastGood = 0
       found = false

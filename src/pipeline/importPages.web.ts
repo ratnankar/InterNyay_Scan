@@ -1,4 +1,5 @@
 import type { Directory } from 'expo-file-system'
+import type { CropShare } from '@/imaging/geometry'
 import type { EditPage } from './types'
 
 const UNSUPPORTED = 'Scanning and importing pages is not available in the web build yet. Use the Android or iOS app.'
@@ -9,8 +10,7 @@ export function draftsRoot(): Directory {
 export function draftDir(_sessionId: string): Directory {
   throw new Error(UNSUPPORTED)
 }
-export type CropRect = { originX: number; originY: number; width: number; height: number }
-export async function pageFromPhoto(_uri: string, _s: string, _crop: CropRect | null): Promise<EditPage> {
+export async function pageFromPhoto(_uri: string, _s: string, _crop: CropShare | null): Promise<EditPage> {
   throw new Error(UNSUPPORTED)
 }
 export async function importFromGallery(_s: string, _max: number): Promise<EditPage[]> {

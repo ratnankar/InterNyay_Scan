@@ -9,7 +9,7 @@ export type PickedFile = { uri: string; name: string; pdf: boolean }
 const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js'
 const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
 const MIN_EDGE = 2200
-const MAX_EDGE = 2600
+const MAX_EDGE = 3200
 
 type PdfPage = {
   getViewport: (o: { scale: number }) => { width: number; height: number }

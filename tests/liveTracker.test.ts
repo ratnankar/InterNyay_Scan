@@ -60,4 +60,15 @@ describe('live tracker', () => {
     expect(out.clear).toBe(true)
     expect(out.found).toBe(false)
   })
+
+  it('averages the last looks while the page holds still, and follows the newest when it moves', () => {
+    const t = createLiveTracker(W)
+    t.look(box(100, 100, 300, 400), 0.95, 0)
+    const second = t.look(box(104, 100, 304, 400), 0.95, 100)
+    expect(second.aim?.[0].x).toBeCloseTo(102, 5)
+    const third = t.look(box(100, 100, 300, 400), 0.95, 200)
+    expect(third.aim).toBeNull()
+    const moved = t.look(box(160, 100, 360, 400), 0.95, 300)
+    expect(moved.aim?.[0].x).toBeCloseTo(160, 5)
+  })
 })

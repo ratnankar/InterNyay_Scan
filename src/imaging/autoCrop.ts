@@ -91,7 +91,8 @@ function largestComponent(mask: Uint8Array, width: number): { mask: Uint8Array; 
   return { mask: out, size: sizes[best] }
 }
 
-function fillHoles(mask: Uint8Array, width: number, height: number): { mask: Uint8Array; size: number } {
+// Marks every empty cell that can be reached from the picture's border without crossing a set cell.
+function floodOutside(mask: Uint8Array, width: number, height: number): Uint8Array {
   const outside = new Uint8Array(mask.length)
   const queue = new Int32Array(mask.length)
   let head = 0
@@ -118,6 +119,11 @@ function fillHoles(mask: Uint8Array, width: number, height: number): { mask: Uin
     if (idx >= width) seed(idx - width)
     if (idx < mask.length - width) seed(idx + width)
   }
+  return outside
+}
+
+function fillHoles(mask: Uint8Array, width: number, height: number): { mask: Uint8Array; size: number } {
+  const outside = floodOutside(mask, width, height)
   const out = new Uint8Array(mask.length)
   let size = 0
   for (let i = 0; i < mask.length; i++) {
@@ -191,7 +197,7 @@ function reduceToQuad(hull: Point[]): Point[] | null {
   return pts
 }
 
-function orderQuad(points: Point[]): Quad {
+export function orderQuad(points: Point[]): Quad {
   const cx = points.reduce((s, p) => s + p.x, 0) / 4
   const cy = points.reduce((s, p) => s + p.y, 0) / 4
   const sorted = [...points].sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx))
@@ -453,7 +459,7 @@ function candidateQuad(map: Uint8Array, width: number, height: number, mask: Uin
 
   const area = polygonArea(quad)
   const frame = width * height
-  if (area < frame * 0.15 || area > frame * 0.985) return { status: 'skip' }
+  if (area < frame * 0.09 || area > frame * 0.985) return { status: 'skip' }
   const fit = Math.min(1, filled.size / area)
   if (fit < 0.8) return { status: 'retry' }
 
@@ -558,32 +564,7 @@ function edgeEnclosedMask(mag: Float32Array, width: number, height: number): Uin
   }
   if (strong < Math.max(width, height) || strong > mag.length * 0.35) return null
   const closed = morph(edges, width, height, 2, true)
-  const outside = new Uint8Array(closed.length)
-  const queue = new Int32Array(closed.length)
-  let head = 0
-  let tail = 0
-  const seed = (idx: number) => {
-    if (!closed[idx] && !outside[idx]) {
-      outside[idx] = 1
-      queue[tail++] = idx
-    }
-  }
-  for (let x = 0; x < width; x++) {
-    seed(x)
-    seed((height - 1) * width + x)
-  }
-  for (let y = 0; y < height; y++) {
-    seed(y * width)
-    seed(y * width + width - 1)
-  }
-  while (head < tail) {
-    const idx = queue[head++]
-    const x = idx % width
-    if (x > 0) seed(idx - 1)
-    if (x < width - 1) seed(idx + 1)
-    if (idx >= width) seed(idx - width)
-    if (idx < closed.length - width) seed(idx + width)
-  }
+  const outside = floodOutside(closed, width, height)
   const inside = new Uint8Array(closed.length)
   for (let i = 0; i < closed.length; i++) inside[i] = outside[i] ? 0 : 1
   return morph(inside, width, height, 2, false)
@@ -824,7 +805,7 @@ function bestQuadFromLines(grad: Gradient, width: number, height: number, sign: 
           const quad = orderQuad(corners)
           if (!validQuad(quad)) continue
           const area = polygonArea(quad)
-          if (area < frame * 0.15 || area > frame * 0.985) continue
+          if (area < frame * 0.09 || area > frame * 0.985) continue
           // Line c runs between corner c-1 and corner c.
           let product = 1
           for (let c = 0; c < 4; c++) product *= Math.max(0.05, stretchSupport(set[c], corners[(c + 3) % 4], corners[c]))
@@ -920,7 +901,16 @@ function pageRank(gray: Uint8Array, width: number, height: number, c: Candidate)
   return Math.pow(step, 0.25) * edge * (0.45 + 0.55 * size) * quadAspectFactor(q) * squareness(q) * centerFactor(q, width, height)
 }
 
-
+export function judgeQuad(gray: Uint8Array, width: number, height: number, quad: Quad): Detection | null {
+  if (!validQuad(quad)) return null
+  const area = polygonArea(quad)
+  const frame = width * height
+  if (area < frame * 0.09 || area > frame * 0.985) return null
+  const sides = supportOf(gray, width, height, quad)
+  if (sides.min < 0.3) return null
+  const score = pageRank(gray, width, height, { quad, score: sides.mean, map: gray }) + 0.15 * sides.mean
+  return { quad, score }
+}
 
 export function refineOn(q: Quad, gray: Uint8Array, width: number, height: number): Quad {
   return clampQuadTo(refineQuad(q, gray, width, height), width, height)

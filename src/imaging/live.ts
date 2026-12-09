@@ -1,19 +1,7 @@
 import type { Point, Quad } from './geometry'
-import { turnPoint } from './marks'
 
-// Helpers for the live page outline on the camera screen. A small still of the camera view is
-// analysed; these map what was found onto the screen and smooth it from one still to the next.
-
-export function normalizeQuad(q: Quad, width: number, height: number): Quad {
-  const n = (p: Point): Point => ({ x: p.x / width, y: p.y / height })
-  return [n(q[0]), n(q[1]), n(q[2]), n(q[3])]
-}
-
-// The still may arrive on its side. One clockwise quarter turn puts it upright (see turnPoint).
-export function uprightQuad(q: Quad): Quad {
-  const t = (p: Point): Point => turnPoint(p.x, p.y)
-  return [t(q[0]), t(q[1]), t(q[2]), t(q[3])]
-}
+// Helpers for the live page outline on the camera screen: they map what was found (0..1 of the analysed frame)
+// onto the camera view, and measure how far an outline moved from one look to the next.
 
 // The camera view fills the box and crops what does not fit, centred.
 export function coverMap(photoW: number, photoH: number, viewW: number, viewH: number): { scale: number; offsetX: number; offsetY: number } {
@@ -33,4 +21,12 @@ export function quadShift(a: Quad, b: Quad): number {
   let total = 0
   for (let i = 0; i < 4; i++) total += Math.hypot(a[i].x - b[i].x, a[i].y - b[i].y)
   return total / 4
+}
+
+// The box the person saw on the camera when they pressed the shutter (hint, 0..1 of the photo) is only a fallback for
+// a photo in which no page was found: whenever the photo has a result of its own, that result is the more exact one
+// and is kept.
+export function reconcileQuad(detected: Quad | null, hint: Quad | null, width: number, height: number): Quad | null {
+  if (detected || !hint) return detected
+  return hint.map((p) => ({ x: p.x * width, y: p.y * height })) as unknown as Quad
 }

@@ -5,8 +5,7 @@ import { deleteDraftDir } from '@/pipeline/importPages'
 import { turnStrokes, turnTexts } from '@/imaging/marks'
 import type { EditPage } from '@/pipeline/types'
 import type { OcrLanguage, OcrPage } from '@/ocr/types'
-import type { QualityId } from '@/constants'
-import { MAX_PAGES } from '@/constants'
+import { MAX_PAGES, type QualityId } from '@/constants'
 import { defaultScanName, newId } from '@/utils/format'
 
 export type Target = {

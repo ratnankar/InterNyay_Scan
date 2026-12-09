@@ -25,13 +25,13 @@ export const ALL_CATEGORIES = [...CASE_DOCUMENT_TYPES, ...CLIENT_DOCUMENT_TYPES,
 export type QualityId = 'high' | 'balanced' | 'small'
 
 export const QUALITY: Record<QualityId, { label: string; hint: string; maxEdge: number; jpeg: number }> = {
-  high: { label: 'High', hint: 'Sharpest, largest file', maxEdge: 2600, jpeg: 88 },
-  balanced: { label: 'Balanced', hint: 'Recommended for court records', maxEdge: 2000, jpeg: 78 },
-  small: { label: 'Small', hint: 'Fastest upload', maxEdge: 1400, jpeg: 62 },
+  high: { label: 'High', hint: 'Sharpest, largest file', maxEdge: 3200, jpeg: 92 },
+  balanced: { label: 'Balanced', hint: 'Recommended for court records', maxEdge: 2400, jpeg: 85 },
+  small: { label: 'Small', hint: 'Fastest upload', maxEdge: 1700, jpeg: 72 },
 }
 
 // Text recognition always detects English and Hindi automatically; there is no user setting for it.
 export const OCR_LANGUAGE = 'auto' as const
 
 export const MAX_PAGES = 60
-export const WORKING_EDGE = 2600
+export const WORKING_EDGE = 3200

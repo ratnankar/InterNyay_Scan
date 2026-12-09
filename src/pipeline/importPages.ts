@@ -1,9 +1,11 @@
 import { Directory, File, Paths } from 'expo-file-system'
 import * as DocumentPicker from 'expo-document-picker'
 import * as ImagePicker from 'expo-image-picker'
-import * as ImageManipulator from 'expo-image-manipulator'
+import { ImageManipulator, SaveFormat, type ImageResult } from 'expo-image-manipulator'
 import PdfThumbnail from 'react-native-pdf-thumbnail'
 import { WORKING_EDGE } from '@/constants'
+import { shareToRect, type CropShare, type Quad } from '@/imaging/geometry'
+import { reconcileQuad } from '@/imaging/live'
 import { detectQuad, forgetImage, rememberQuad } from '@/imaging/render'
 import { newId, toFileUri } from '@/utils/format'
 import type { EditPage } from './types'
@@ -20,36 +22,50 @@ export function draftDir(sessionId: string): Directory {
   return dir
 }
 
-async function normalize(uri: string, sessionId: string, autoCrop: boolean): Promise<EditPage> {
-  const first = await ImageManipulator.manipulateAsync(toFileUri(uri), [], { compress: 1, format: ImageManipulator.SaveFormat.JPEG })
-  const longest = Math.max(first.width, first.height)
-  let result = first
-  if (longest > WORKING_EDGE) {
-    const resize = first.width >= first.height ? { width: WORKING_EDGE } : { height: WORKING_EDGE }
-    result = await ImageManipulator.manipulateAsync(first.uri, [{ resize }], {
-      compress: 0.92,
-      format: ImageManipulator.SaveFormat.JPEG,
-    })
+// Decodes the photo already shrunk to the working size, so the full picture is never held in memory or written
+// out again, with its EXIF rotation applied, cuts out the crop box if one is given (still in memory) and saves
+// the result as a JPEG. A photo that is smaller than the working size keeps its size and is saved at full quality.
+async function workingCopy(uri: string, crop: CropShare | null): Promise<ImageResult> {
+  const context = ImageManipulator.manipulate(toFileUri(uri), { maxWidth: WORKING_EDGE, maxHeight: WORKING_EDGE })
+  const owned: { release(): void }[] = [context]
+  try {
+    const whole = await context.renderAsync()
+    owned.push(whole)
+    const shrunk = Math.max(whole.width, whole.height) >= WORKING_EDGE
+    let result = whole
+    if (crop) {
+      const cutter = ImageManipulator.manipulate(whole)
+      owned.push(cutter)
+      cutter.crop(shareToRect(crop, whole.width, whole.height))
+      result = await cutter.renderAsync()
+      owned.push(result)
+    }
+    return await result.saveAsync({ compress: shrunk ? 0.92 : 1, format: SaveFormat.JPEG })
+  } finally {
+    for (const item of owned) item.release()
   }
+}
+
+async function normalize(uri: string, sessionId: string, autoCrop: boolean, crop: CropShare | null = null, hint: Quad | null = null): Promise<EditPage> {
+  const work = await workingCopy(uri, crop)
+
+  // The page edges are looked for on the working copy while it is copied into the draft.
+  const detecting: Promise<Quad | null> = autoCrop
+    ? detectQuad(work.uri, { width: work.width, height: work.height }).catch(() => null)
+    : Promise.resolve(null)
 
   const id = newId()
   const target = new File(draftDir(sessionId), `src-${id}.jpg`)
-  await new File(result.uri).copy(target)
-  if (result.uri !== first.uri) {
-    const extra = new File(first.uri)
-    if (extra.exists) extra.delete()
+  let quad: Quad | null = null
+  try {
+    await new File(work.uri).copy(target)
+    quad = await detecting
+    if (autoCrop) quad = reconcileQuad(quad, hint, work.width, work.height)
+  } finally {
+    removeScannerTemp(work.uri)
   }
-  const temp = new File(result.uri)
-  if (temp.exists) temp.delete()
 
-  let quad = null
   if (autoCrop) {
-    try {
-      // Giving the size lets the phone shrink the photo before it is opened, which is far quicker.
-      quad = await detectQuad(target.uri, { width: result.width, height: result.height })
-    } catch {
-      quad = null
-    }
     forgetImage(target.uri)
     rememberQuad(target.uri, quad)
   }
@@ -57,8 +73,8 @@ async function normalize(uri: string, sessionId: string, autoCrop: boolean): Pro
   return {
     id,
     sourceUri: target.uri,
-    width: result.width,
-    height: result.height,
+    width: work.width,
+    height: work.height,
     quad,
     rotation: 0,
     filter: 'auto',
@@ -80,20 +96,11 @@ function removeScannerTemp(uri: string) {
   }
 }
 
-export type CropRect = { originX: number; originY: number; width: number; height: number }
-
-export async function pageFromPhoto(uri: string, sessionId: string, crop: CropRect | null, detect = true): Promise<EditPage> {
-  if (!crop) {
-    const page = await normalize(uri, sessionId, detect)
-    removeScannerTemp(uri)
-    return page
-  }
-  const cropped = await ImageManipulator.manipulateAsync(toFileUri(uri), [{ crop }], {
-    compress: 1,
-    format: ImageManipulator.SaveFormat.JPEG,
-  })
-  const page = await normalize(cropped.uri, sessionId, false)
-  removeScannerTemp(cropped.uri)
+// `seen` is the page outline the live camera showed (0..1 of the photo), used when the photo's own search finds
+// nothing or something quite different.
+export async function pageFromPhoto(uri: string, sessionId: string, crop: CropShare | null, detect = true, seen: Quad | null = null): Promise<EditPage> {
+  // A cropped shot (ID card) has its box fixed, so no page is looked for.
+  const page = await normalize(uri, sessionId, detect && !crop, crop, seen)
   removeScannerTemp(uri)
   return page
 }
@@ -108,10 +115,15 @@ export async function importFromGallery(sessionId: string, max: number): Promise
     exif: false,
   })
   if (result.canceled) return []
-  const pages: EditPage[] = []
-  for (const asset of result.assets) {
-    pages.push(await normalize(asset.uri, sessionId, true))
+  const pages: EditPage[] = new Array(result.assets.length)
+  let next = 0
+  const worker = async () => {
+    while (next < result.assets.length) {
+      const at = next++
+      pages[at] = await normalize(result.assets[at].uri, sessionId, true)
+    }
   }
+  await Promise.all([worker(), worker()])
   return pages
 }
 

@@ -19,7 +19,8 @@ import {
 } from '@shopify/react-native-skia'
 import { File } from 'expo-file-system'
 import * as ImageManipulator from 'expo-image-manipulator'
-import { findDocumentQuad, rgbaToGray } from './autoCrop'
+import { detectDocument, rgbaToGray } from './autoCrop'
+import { MIN_PAGE_SCORE, detectNative } from './nativeDetect'
 import { adjustmentToParams, colorMatrix, filterColorParams, type FilterId } from './filters'
 import { isFullQuad, quadSize, rectQuad, scaleQuad, solveHomography, toColumnMajor, type Quad } from './geometry'
 import { curveOps, ERASE_GROW, fillSigmas, shortEdge, type Stroke, type TextBox } from './marks'
@@ -508,7 +509,23 @@ export async function renderToFile(
   return { uri: destination.uri, width: rendered.width, height: rendered.height }
 }
 
-function quadFromImage(image: SkImage, edge: number, fast: boolean): Quad | null {
+// Page edges are looked for on a picture this many pixels wide. Small is much quicker and finds the same page.
+const DETECT_EDGE = 300
+// A native result at least this sure is taken as it is; anything less is checked against the JavaScript detector.
+const NATIVE_SURE = 0.7
+
+const nextTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+function dropTemp(uri: string) {
+  try {
+    const f = new File(uri)
+    if (f.exists) f.delete()
+  } catch {
+    // Already gone.
+  }
+}
+
+function quadFromImage(image: SkImage, edge: number): Quad | null {
   const sw = Math.min(edge, image.width())
   const sh = Math.max(1, Math.round((image.height() / image.width()) * sw))
   const surface = makeSurface(sw, sh)
@@ -527,42 +544,30 @@ function quadFromImage(image: SkImage, edge: number, fast: boolean): Quad | null
     alphaType: AlphaType.Unpremul,
   })
   if (!pixels) return null
-  const quad = findDocumentQuad(rgbaToGray(pixels as ArrayLike<number>, sw, sh), sw, sh, fast, pixels as ArrayLike<number>)
-  if (!quad) return null
-  return scaleQuad(quad, image.width() / sw, image.height() / sh)
-}
-
-// Page edges are looked for on a picture this many pixels wide. Small is much quicker and finds the same page.
-const DETECT_EDGE = 300
-
-const nextTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
-
-function dropTemp(uri: string) {
-  try {
-    const f = new File(uri)
-    if (f.exists) f.delete()
-  } catch {
-    // Already gone.
+  const rgba = pixels as ArrayLike<number>
+  const gray = rgbaToGray(rgba, sw, sh)
+  let found = detectNative(gray, sw, sh)
+  if (!found || found.score < NATIVE_SURE) {
+    const fallback = detectDocument(gray, sw, sh, false, rgba)
+    if (fallback && (!found || fallback.score > found.score)) found = fallback
   }
+  if (!found || found.score < MIN_PAGE_SCORE) return null
+  return scaleQuad(found.quad, image.width() / sw, image.height() / sh)
 }
 
 // Finds the page edges. With the page's size given, a photo that is not already open in memory is
 // first shrunk by the phone's own image code, which is far quicker than opening it at full size.
-async function detectFresh(uri: string, size?: { width: number; height: number }): Promise<Quad | null> {
+export async function detectQuad(uri: string, size?: { width: number; height: number }): Promise<Quad | null> {
   await nextTurn()
-  if (!size || cache.has(uri)) return quadFromImage(await loadImage(uri), DETECT_EDGE, false)
+  if (!size || cache.has(uri)) return quadFromImage(await loadImage(uri), DETECT_EDGE)
   const shrunk = await ImageManipulator.manipulateAsync(uri, [{ resize: { width: DETECT_EDGE + 60 } }], { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG })
   try {
     const image = await loadImage(shrunk.uri, false)
-    const found = quadFromImage(image, DETECT_EDGE, false)
+    const found = quadFromImage(image, DETECT_EDGE)
     return found ? scaleQuad(found, size.width / image.width(), size.height / image.height()) : null
   } finally {
     dropTemp(shrunk.uri)
   }
-}
-
-export async function detectQuad(uri: string, size?: { width: number; height: number }): Promise<Quad | null> {
-  return detectFresh(uri, size)
 }
 
 // Edge detection is remembered per photo, so the Crop screen's Auto button answers at once when the
@@ -572,7 +577,7 @@ const detections = new Map<string, Promise<Quad | null>>()
 export function detectQuadCached(uri: string, size: { width: number; height: number }): Promise<Quad | null> {
   let job = detections.get(uri)
   if (!job) {
-    job = detectFresh(uri, size)
+    job = detectQuad(uri, size)
     detections.set(uri, job)
     job.catch(() => detections.delete(uri))
   }

@@ -7,8 +7,7 @@ import { scalePage } from '@/ocr/scale'
 import type { OcrLanguage, OcrPage } from '@/ocr/types'
 import { draftDir } from './importPages'
 import type { EditPage } from './types'
-import type { Prepared } from '@/store/draft'
-import { preparedKey } from '@/store/draft'
+import { type Prepared, preparedKey } from '@/store/draft'
 
 export type PrepareProgress = { stage: 'render' | 'ocr'; index: number; total: number }
 

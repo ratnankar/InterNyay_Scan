@@ -94,3 +94,30 @@ export function applyHomography(h: number[], p: Point): Point {
 export function toColumnMajor(h: number[]): number[] {
   return [h[0], h[3], h[6], h[1], h[4], h[7], h[2], h[5], h[8]]
 }
+
+// A crop box as shares (0..1) of the photo, so it holds at any resolution of that photo.
+export type CropShare = { x: number; y: number; w: number; h: number }
+type PixelRect = { originX: number; originY: number; width: number; height: number }
+
+// The part of a photo that sits under a box on the camera view, which fills its area and crops what does
+// not fit, centred (the same mapping as coverMap in live.ts).
+export function shareUnderBox(photoW: number, photoH: number, viewW: number, viewH: number, box: { x: number; y: number; w: number; h: number }): CropShare {
+  const scale = Math.max(viewW / photoW, viewH / photoH)
+  const offsetX = (photoW * scale - viewW) / 2
+  const offsetY = (photoH * scale - viewH) / 2
+  const x = Math.max(0, (box.x + offsetX) / (photoW * scale))
+  const y = Math.max(0, (box.y + offsetY) / (photoH * scale))
+  return { x, y, w: Math.min(1 - x, box.w / (photoW * scale)), h: Math.min(1 - y, box.h / (photoH * scale)) }
+}
+
+// The pixels of a picture of the given size that a share covers; always inside it and at least one pixel.
+export function shareToRect(share: CropShare, width: number, height: number): PixelRect {
+  const originX = Math.min(width - 1, Math.max(0, Math.round(share.x * width)))
+  const originY = Math.min(height - 1, Math.max(0, Math.round(share.y * height)))
+  return {
+    originX,
+    originY,
+    width: Math.max(1, Math.min(width - originX, Math.round(share.w * width))),
+    height: Math.max(1, Math.min(height - originY, Math.round(share.h * height))),
+  }
+}

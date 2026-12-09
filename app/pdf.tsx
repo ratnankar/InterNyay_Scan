@@ -16,7 +16,7 @@ const MAX_ZOOM = 5
 const STEP = 1.5
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
 // Wide enough to stay sharp at the largest zoom on a phone screen, small enough to draw quickly.
-const PAGE_PX = 1600
+const PAGE_PX = 2800
 
 export default function PdfViewer() {
   const { colors, type } = useTheme()
@@ -44,7 +44,7 @@ export default function PdfViewer() {
         for (let index = 0; alive; index++) {
           let page: PageImage
           try {
-            page = await PdfThumbnail.generate(uri, index, { quality: 85, maxWidth: PAGE_PX })
+            page = await PdfThumbnail.generate(uri, index, { quality: 92, maxWidth: PAGE_PX })
           } catch (e) {
             const code = (e as { code?: string } | null)?.code
             if (index > 0 && code === PdfThumbnailErrorCodes.INVALID_PAGE) break

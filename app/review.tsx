@@ -70,7 +70,7 @@ export default function Review() {
       setStage(null)
       setTick((t) => t + 1)
     }
-  }, [draft.pages, draft.sessionId, draft.ocrEnabled, quality])
+  }, [draft.pages, draft.sessionId, draft.ocrEnabled, quality, language])
 
   useEffect(() => {
     if (!prepared && !running.current && !prepError && !done && !locked) void prepare()

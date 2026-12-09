@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { findDocumentQuad } from '../src/imaging/autoCrop'
 import type { Quad } from '../src/imaging/geometry'
-import { coverMap, normalizeQuad, quadShift, quadToView, uprightQuad } from '../src/imaging/live'
+import { coverMap, quadShift, quadToView, reconcileQuad } from '../src/imaging/live'
 import { nearestWord, orderWords, selectionExtent } from '../src/ocr/select'
 
 const box: Quad = [
@@ -11,14 +11,12 @@ const box: Quad = [
   { x: 10, y: 120 },
 ]
 
+// The box above as shares (0..1) of a 100 x 200 frame.
+const normalizeBox = box.map((p) => ({ x: p.x / 100, y: p.y / 200 })) as Quad
+
 describe('live outline mapping', () => {
-  it('normalises to 0..1', () => {
-    const n = normalizeQuad(box, 100, 200)
-    expect(n[0]).toEqual({ x: 0.1, y: 0.1 })
-    expect(n[2]).toEqual({ x: 0.9, y: 0.6 })
-  })
   it('maps one to one when the view has the photo shape', () => {
-    const v = quadToView(normalizeQuad(box, 100, 200), 100, 200, 300, 600)
+    const v = quadToView(normalizeBox, 100, 200, 300, 600)
     expect(v[0].x).toBeCloseTo(30)
     expect(v[2].y).toBeCloseTo(360)
   })
@@ -28,11 +26,6 @@ describe('live outline mapping', () => {
     expect(m.offsetY).toBe(50)
     const v = quadToView([{ x: 0, y: 0.5 }, { x: 1, y: 0.5 }, { x: 1, y: 1 }, { x: 0, y: 1 }], 300, 400, 300, 300)
     expect(v[0].y).toBeCloseTo(150)
-  })
-  it('turns a sideways still upright', () => {
-    const u = uprightQuad([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }])
-    expect(u[0]).toEqual({ x: 1, y: 0 })
-    expect(u[1]).toEqual({ x: 1, y: 1 })
   })
   it('measures how far an outline moved', () => {
     const b: Quad = box.map((p) => ({ x: p.x + 10, y: p.y })) as Quad
@@ -69,5 +62,25 @@ describe('selection handles', () => {
     expect(nearestWord(words, 100, 2)).toBe(1)
     expect(nearestWord(words, -20, 38)).toBe(2)
     expect(nearestWord(words, 35, 20)).toBe(1)
+  })
+})
+
+describe('reconcileQuad', () => {
+  const W = 1000
+  const H = 1400
+  const box = (x0: number, y0: number, x1: number, y1: number) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] as Quad
+  const seen = box(0.1, 0.1, 0.9, 0.9)
+
+  it('keeps the photo result, even when it differs from what was seen', () => {
+    const d = box(400, 400, 600, 600)
+    expect(reconcileQuad(d, seen, W, H)).toBe(d)
+    expect(reconcileQuad(d, null, W, H)).toBe(d)
+    expect(reconcileQuad(null, null, W, H)).toBeNull()
+  })
+
+  it('falls back to what was seen when the photo found nothing', () => {
+    const q = reconcileQuad(null, seen, W, H)!
+    expect(q[0]).toEqual({ x: 100, y: 140 })
+    expect(q[2]).toEqual({ x: 900, y: 1260 })
   })
 })

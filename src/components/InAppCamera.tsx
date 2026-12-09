@@ -10,11 +10,12 @@ import { Camera as VisionCamera, CommonResolutions, useCameraDevice, useCameraPe
 import { scheduleOnRN } from 'react-native-worklets'
 import { Button } from '@/components/ui'
 import { MAX_PAGES } from '@/constants'
-import { type Quad } from '@/imaging/geometry'
-import { type LumaLook, flatToQuad, lookAtLuma } from '@/imaging/frames'
+import { type Quad, shareUnderBox } from '@/imaging/geometry'
+import { type LumaLook, fineLuma, flatToQuad, lookAtLuma } from '@/imaging/frames'
 import { quadToView } from '@/imaging/live'
 import { createLiveTracker } from '@/imaging/liveTracker'
-import { importFromGallery, pageFromPhoto, type CropRect } from '@/pipeline/importPages'
+import { lookNative, nativeAvailable } from '@/imaging/nativeDetect'
+import { importFromGallery, pageFromPhoto } from '@/pipeline/importPages'
 import type { EditPage } from '@/pipeline/types'
 import { useDraft } from '@/store/draft'
 import { fonts, radius, space, useTheme } from '@/theme'
@@ -35,6 +36,8 @@ const CARD_RATIO = 85.6 / 53.98
 const GUIDE_WIDTH = 0.9
 const TOP_BAR = 52
 const CONTROLS_MIN = 214
+const ASSIST_FRAMES = 3
+const SEEN_MS = 900
 
 const MODES: { id: Mode; label: string }[] = [
   { id: 'auto', label: 'Auto' },
@@ -46,17 +49,6 @@ const HINTS: Record<Mode, string> = {
   auto: 'Looking for the page edges…',
   manual: 'You will set the corners after you capture',
   id: '',
-}
-
-function cropFor(photoW: number, photoH: number, viewW: number, viewH: number, guide: { x: number; y: number; w: number; h: number }): CropRect {
-  const scale = Math.max(viewW / photoW, viewH / photoH)
-  const offsetX = (photoW * scale - viewW) / 2
-  const offsetY = (photoH * scale - viewH) / 2
-  const originX = Math.max(0, Math.round((guide.x + offsetX) / scale))
-  const originY = Math.max(0, Math.round((guide.y + offsetY) / scale))
-  const width = Math.min(photoW - originX, Math.round(guide.w / scale))
-  const height = Math.min(photoH - originY, Math.round(guide.h / scale))
-  return { originX, originY, width: Math.max(1, width), height: Math.max(1, height) }
 }
 
 export function InAppCamera() {
@@ -78,8 +70,14 @@ export function InAppCamera() {
   const [steady, setSteady] = useState(false)
   const [active, setActive] = useState(true)
   const detecting = useSharedValue(false)
+  const searching = useSharedValue(true)
+  const assist = useSharedValue(0)
+  const inflight = useSharedValue(false)
+  const native = useMemo(() => nativeAvailable(), [])
   const lastRun = useSharedValue(0)
   const lastLook = useRef(0)
+  // The latest page outline the camera showed (0..1 of the frame), kept for the shutter.
+  const seen = useRef<{ quad: Quad; ratio: number; at: number } | null>(null)
   const tracker = useMemo(() => createLiveTracker(width), [width])
   const photoOutput = usePhotoOutput({ targetResolution: CommonResolutions.UHD_4_3, quality: 0.95 })
 
@@ -162,22 +160,51 @@ export function InAppCamera() {
 
   const deliver = useCallback(
     (look: LumaLook) => {
+      // A look that was still being worked out when auto mode ended must not bring the outline back.
+      if (!detecting.value) return
       const view = look.quad ? quadToView(flatToQuad(look.quad), look.width, look.height, width, previewHeight) : null
       const now = Date.now()
       const out = tracker.look(view, look.score, now)
-      if (lastLook.current > 0) glide.value = Math.min(190, Math.max(80, (now - lastLook.current) * 0.4))
+      searching.value = !out.found
+      if (lastLook.current > 0) glide.value = Math.min(140, Math.max(55, (now - lastLook.current) * 0.3))
       lastLook.current = now
       if (out.clear) {
+        seen.current = null
         aim(null, false)
         setSteady(false)
         setFound(false)
         return
       }
       if (out.aim) aim(out.aim, out.jump)
+      if (out.found && look.quad) seen.current = { quad: flatToQuad(look.quad), ratio: look.width / look.height, at: now }
       setSteady(out.steady)
       setFound(out.found)
     },
-    [tracker, aim, glide, width, previewHeight],
+    [tracker, aim, glide, searching, detecting, width, previewHeight],
+  )
+
+  const deliverNative = useCallback(
+    (data: Uint8Array, w: number, h: number) => {
+      try {
+        const look = lookNative(data, w, h)
+        if (!detecting.value) return
+        assist.value = look.quad ? 0 : ASSIST_FRAMES
+        deliver(look)
+      } finally {
+        inflight.value = false
+      }
+    },
+    [assist, inflight, detecting, deliver],
+  )
+
+  // The JavaScript search is the one that finds a page OpenCV misses (white paper on a white desk, a cluttered
+  // table). While it keeps finding the page it stays in charge; OpenCV is tried again once it stops.
+  const deliverJs = useCallback(
+    (look: LumaLook) => {
+      if (look.quad && detecting.value) assist.value = ASSIST_FRAMES
+      deliver(look)
+    },
+    [assist, detecting, deliver],
   )
 
   const onFrame = useCallback(
@@ -186,15 +213,25 @@ export function InAppCamera() {
       try {
         const now = Date.now()
         if (!detecting.value || now - lastRun.value < 70) return
+        const viaNative = native && assist.value === 0
+        if (viaNative && inflight.value && now - lastRun.value < 350) return
         lastRun.value = now
         const plane = frame.getPlanes()[0]
-        const look = lookAtLuma(new Uint8Array(plane.getPixelBuffer()), plane.bytesPerRow, plane.width, plane.height)
-        scheduleOnRN(deliver, look)
+        const luma = new Uint8Array(plane.getPixelBuffer())
+        if (viaNative) {
+          const small = fineLuma(luma, plane.bytesPerRow, plane.width, plane.height)
+          inflight.value = true
+          scheduleOnRN(deliverNative, small.data, small.width, small.height)
+          return
+        }
+        if (assist.value > 0) assist.value -= 1
+        const look = lookAtLuma(luma, plane.bytesPerRow, plane.width, plane.height, searching.value)
+        scheduleOnRN(deliverJs, look)
       } finally {
         frame.dispose()
       }
     },
-    [detecting, lastRun, deliver],
+    [detecting, lastRun, searching, assist, inflight, native, deliverJs, deliverNative],
   )
 
   const frameOutput = useFrameOutput({ targetResolution: CommonResolutions.VGA_4_3, pixelFormat: 'yuv', enablePhysicalBufferRotation: true, onFrame })
@@ -204,15 +241,19 @@ export function InAppCamera() {
     const on = mode === 'auto' && ready && hasPermission && active && !busy
     detecting.value = on
     if (!on) {
+      searching.value = true
+      assist.value = 0
+      inflight.value = false
       tracker.reset()
       lastLook.current = 0
+      seen.current = null
     }
     if (mode !== 'auto' || !hasPermission) {
       aim(null, false)
       setFound(false)
       setSteady(false)
     }
-  }, [mode, ready, hasPermission, active, busy, detecting, tracker, aim])
+  }, [mode, ready, hasPermission, active, busy, detecting, searching, assist, inflight, tracker, aim])
 
   const register = useCallback((pages: EditPage[]) => {
     if (pages.length === 0) return
@@ -285,8 +326,11 @@ export function InAppCamera() {
       const sideways = photo.orientation === 'left' || photo.orientation === 'right'
       const photoW = sideways ? photo.height : photo.width
       const photoH = sideways ? photo.width : photo.height
-      const crop = mode === 'id' ? cropFor(photoW, photoH, width, previewHeight, guide) : null
-      const page = await pageFromPhoto(`file://${photo.filePath}`, useDraft.getState().sessionId, crop, mode === 'auto')
+      const crop = mode === 'id' ? shareUnderBox(photoW, photoH, width, previewHeight, guide) : null
+      // Only an outline from the last moment, on a picture of the same shape as the photo, is trusted.
+      const live = seen.current
+      const hint = mode === 'auto' && live && Date.now() - live.at < SEEN_MS && Math.abs(live.ratio / (photoW / photoH) - 1) < 0.03 ? live.quad : null
+      const page = await pageFromPhoto(`file://${photo.filePath}`, useDraft.getState().sessionId, crop, mode === 'auto', hint)
       if (retake) {
         useDraft.getState().replacePage(retake, page)
         if (mode === 'manual') router.replace({ pathname: '/crop', params: { id: page.id, manual: '1' } })
