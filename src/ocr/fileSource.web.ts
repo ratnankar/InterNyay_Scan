@@ -3,6 +3,7 @@ import { documentBlobUrl } from '@/api/webDownload'
 import { loadScript } from '@/utils/loadScript'
 
 export type Shot = { uri: string; width: number; height: number }
+export type ShotLoader = { ratio: number | null; load: () => Promise<Shot> }
 export type PickedFile = { uri: string; name: string; pdf: boolean }
 
 // PDF pages are drawn with pdf.js, loaded from a CDN the first time a PDF is opened.
@@ -91,10 +92,10 @@ export async function openDocument(doc: { id: string; name: string }): Promise<s
 }
 
 // One loader per page. Pages are drawn only when they are opened.
-export async function fileShots(uri: string, pdf: boolean): Promise<(() => Promise<Shot>)[]> {
-  if (!pdf) return [() => imageShot(uri)]
+export async function fileShots(uri: string, pdf: boolean): Promise<ShotLoader[]> {
+  if (!pdf) return [{ ratio: null, load: () => imageShot(uri) }]
   const lib = await pdfjs()
   const data = await (await fetch(uri)).arrayBuffer()
   const doc = await lib.getDocument({ data }).promise
-  return Array.from({ length: doc.numPages }, (_, i) => () => pdfPage(doc, i + 1))
+  return Array.from({ length: doc.numPages }, (_, i) => ({ ratio: null, load: () => pdfPage(doc, i + 1) }))
 }

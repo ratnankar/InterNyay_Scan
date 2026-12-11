@@ -23,6 +23,7 @@ export function DocActions({ doc, onClose }: { doc: Doc | null; onClose: () => v
     { id: 'preview', label: 'Preview PDF', icon: 'eye' },
     { id: 'share', label: 'Share or save PDF', icon: 'share-2' },
     { id: 'text', label: 'Read text (OCR)', icon: 'type' },
+    { id: 'markup', label: 'Markup', icon: 'edit-3' },
     { id: 'rename', label: 'Rename', icon: 'edit-2' },
     { id: 'delete', label: 'Delete', icon: 'trash-2', danger: true },
   ]
@@ -45,6 +46,8 @@ export function DocActions({ doc, onClose }: { doc: Doc | null; onClose: () => v
         await shareDocument(doc)
       } else if (id === 'text') {
         router.push({ pathname: '/ocr', params: { docId: doc.id, name: doc.name } })
+      } else if (id === 'markup') {
+        router.push({ pathname: '/markup', params: { docId: doc.id, name: doc.name } })
       } else if (id === 'rename') {
         setName(doc.name)
         setRenaming(true)

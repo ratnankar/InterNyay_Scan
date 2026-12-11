@@ -208,6 +208,9 @@ export default function PdfViewer() {
     move(x, y, s)
   }, [pages, move])
 
+  // Markup works on a copy of the pages; this PDF, and the document in InterNyay, stay as they are.
+  const markup = () => router.push({ pathname: '/markup', params: { uri, name: name ?? 'Document' } })
+
   const readText = () => router.push({ pathname: '/ocr', params: { uri, name: name ?? 'Document', page: String(hud.page) } })
 
   return (
@@ -220,6 +223,9 @@ export default function PdfViewer() {
           <View style={styles.actions}>
             <Pressable onPress={readText} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Read text (OCR)">
               <Text style={styles.ocr}>OCR</Text>
+            </Pressable>
+            <Pressable onPress={markup} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Markup">
+              <Feather name="edit-3" size={22} color={colors.ink} />
             </Pressable>
             <Pressable onPress={() => void print()} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Print">
               <Feather name="printer" size={22} color={colors.ink} />

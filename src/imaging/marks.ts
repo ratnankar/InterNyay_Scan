@@ -5,7 +5,7 @@ import { isFullQuad, quadSize, type Quad } from './geometry'
 // width/height. Lengths (brush width, font size, text box width) are fractions of the content's
 // shorter edge, so they stay the same when the page is rotated.
 
-export type StrokeKind = 'pen' | 'highlight' | 'magic' | 'clean'
+export type StrokeKind = 'pen' | 'pencil' | 'highlight' | 'magic' | 'clean'
 
 export type Stroke = {
   kind: StrokeKind
@@ -28,8 +28,8 @@ export type TextBox = {
   rot: Rotation
 }
 
-export const PEN_COLORS = ['#0A1628', '#D32F2F', '#16386F', '#2E7D32', '#F9A825', '#FFFFFF']
-export const HIGHLIGHT_COLORS = ['#FFEB3B', '#69F0AE', '#FF80AB', '#80D8FF']
+// Colours offered by the Markup tray's colour circle.
+export const MARKUP_COLORS = ['#000000', '#8E8E93', '#FFFFFF', '#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#00C7BE', '#007AFF', '#16386F', '#AF52DE', '#FF2D92']
 export const TEXT_COLORS = ['#000000', '#D32F2F', '#16386F', '#2E7D32', '#FFFFFF']
 
 export function shortEdge(width: number, height: number): number {
@@ -134,4 +134,130 @@ export function curveOps(px: number[]): PathOp[] {
   }
   ops.push({ op: 'L', v: [px[2 * n - 2], px[2 * n - 1]] })
   return ops
+}
+
+// ---- shapes ----
+
+export type ShapeId = 'line' | 'rect' | 'ellipse' | 'arrow'
+export type Pt = { x: number; y: number }
+
+// The strokes that make up a shape dragged from `a` to `b` (normalized points). `cw` and `ch` are the
+// content size in pixels, so an arrow head and an ellipse look right on a page that is not square.
+// Corners are doubled so the smoothing in curveOps keeps them sharp.
+export function shapePaths(shape: ShapeId, a: Pt, b: Pt, cw: number, ch: number): number[][] {
+  if (shape === 'line') return [[a.x, a.y, b.x, b.y]]
+  if (shape === 'rect') {
+    const p0 = { x: a.x, y: a.y }
+    const p1 = { x: b.x, y: a.y }
+    const p2 = { x: b.x, y: b.y }
+    const p3 = { x: a.x, y: b.y }
+    return [[p0, p1, p1, p2, p2, p3, p3, p0, p0].flatMap((p) => [p.x, p.y])]
+  }
+  if (shape === 'ellipse') {
+    const cx = (a.x + b.x) / 2
+    const cy = (a.y + b.y) / 2
+    const rx = Math.abs(b.x - a.x) / 2
+    const ry = Math.abs(b.y - a.y) / 2
+    const steps = 72
+    const pts: number[] = []
+    for (let i = 0; i <= steps; i++) {
+      const t = (i / steps) * Math.PI * 2
+      pts.push(cx + Math.cos(t) * rx, cy + Math.sin(t) * ry)
+    }
+    return [pts]
+  }
+  const dx = (b.x - a.x) * cw
+  const dy = (b.y - a.y) * ch
+  const len = Math.hypot(dx, dy)
+  if (len < 1) return [[a.x, a.y, b.x, b.y]]
+  const short = shortEdge(cw, ch)
+  const head = Math.min(len * 0.4, Math.max(len * 0.25, 0.025 * short), 0.07 * short)
+  const angle = Math.atan2(dy, dx)
+  const spread = (28 * Math.PI) / 180
+  const wing = (sign: 1 | -1): number[] => {
+    const t = angle + Math.PI + sign * spread
+    return [b.x + (Math.cos(t) * head) / cw, b.y + (Math.sin(t) * head) / ch]
+  }
+  return [[a.x, a.y, b.x, b.y], [...wing(1), b.x, b.y, ...wing(-1)]]
+}
+
+// ---- erasing and selecting strokes ----
+
+function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const vx = bx - ax
+  const vy = by - ay
+  const len2 = vx * vx + vy * vy
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / len2))
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy))
+}
+
+// True when the point (normalized) is within `reach` content pixels of the stroke's line.
+export function strokeNear(stroke: Stroke, x: number, y: number, reach: number, cw: number, ch: number): boolean {
+  const pts = stroke.points
+  const px = x * cw
+  const py = y * ch
+  const r = reach + (stroke.width * shortEdge(cw, ch)) / 2
+  if (pts.length < 4) return pts.length >= 2 && Math.hypot(px - pts[0] * cw, py - pts[1] * ch) <= r
+  for (let i = 0; i + 3 < pts.length; i += 2) {
+    if (distToSegment(px, py, pts[i] * cw, pts[i + 1] * ch, pts[i + 2] * cw, pts[i + 3] * ch) <= r) return true
+  }
+  return false
+}
+
+// Only drawn marks can be erased or selected; the magic eraser and cleanup change the paper itself.
+export function isDrawn(stroke: Stroke): boolean {
+  return stroke.kind === 'pen' || stroke.kind === 'pencil' || stroke.kind === 'highlight'
+}
+
+export function pointInPolygon(x: number, y: number, poly: number[]): boolean {
+  let inside = false
+  const n = Math.floor(poly.length / 2)
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = poly[2 * i]
+    const yi = poly[2 * i + 1]
+    const xj = poly[2 * j]
+    const yj = poly[2 * j + 1]
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside
+  }
+  return inside
+}
+
+// Indexes of the drawn strokes that mostly lie inside a lasso loop (normalized points).
+export function strokesInLasso(strokes: Stroke[], lasso: number[]): number[] {
+  if (lasso.length < 6) return []
+  const out: number[] = []
+  strokes.forEach((s, i) => {
+    if (!isDrawn(s)) return
+    let inside = 0
+    const n = Math.floor(s.points.length / 2)
+    for (let k = 0; k < n; k++) if (pointInPolygon(s.points[2 * k], s.points[2 * k + 1], lasso)) inside++
+    if (n > 0 && inside / n >= 0.5) out.push(i)
+  })
+  return out
+}
+
+export type Bounds = { x0: number; y0: number; x1: number; y1: number }
+
+export function strokeBounds(strokes: Stroke[], indexes: number[]): Bounds | null {
+  let b: Bounds | null = null
+  for (const i of indexes) {
+    const pts = strokes[i]?.points
+    if (!pts) continue
+    for (let k = 0; k + 1 < pts.length; k += 2) {
+      b = b
+        ? { x0: Math.min(b.x0, pts[k]), y0: Math.min(b.y0, pts[k + 1]), x1: Math.max(b.x1, pts[k]), y1: Math.max(b.y1, pts[k + 1]) }
+        : { x0: pts[k], y0: pts[k + 1], x1: pts[k], y1: pts[k + 1] }
+    }
+  }
+  return b
+}
+
+// Moves the chosen strokes by (dx, dy), stopping at the page edge so a shape is never squashed.
+export function moveStrokes(strokes: Stroke[], indexes: number[], dx: number, dy: number): Stroke[] {
+  const b = strokeBounds(strokes, indexes)
+  if (!b) return strokes
+  const mx = Math.min(1 - b.x1, Math.max(-b.x0, dx))
+  const my = Math.min(1 - b.y1, Math.max(-b.y0, dy))
+  const chosen = new Set(indexes)
+  return strokes.map((s, i) => (chosen.has(i) ? { ...s, points: s.points.map((v, k) => v + (k % 2 === 0 ? mx : my)) } : s))
 }

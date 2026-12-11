@@ -6,6 +6,9 @@ import { WORKING_EDGE } from '@/constants'
 import { toFileUri } from '@/utils/format'
 
 export type Shot = { uri: string; width: number; height: number }
+// One page of a file. `ratio` is height / width when it is known before the page is drawn, so a long
+// list of pages can be laid out at the right size while they are still being read.
+export type ShotLoader = { ratio: number | null; load: () => Promise<Shot> }
 type PickedFile = { uri: string; name: string; pdf: boolean }
 
 // Text is easier to read when letters are not tiny, and very large images use too much memory.
@@ -36,8 +39,25 @@ export async function openDocument(doc: { id: string; name: string }): Promise<s
 }
 
 // One loader per page. Pages are turned into images only when they are opened.
-export async function fileShots(uri: string, pdf: boolean): Promise<(() => Promise<Shot>)[]> {
-  if (!pdf) return [() => enlarge(uri)]
+export async function fileShots(uri: string, pdf: boolean): Promise<ShotLoader[]> {
+  if (!pdf) return [{ ratio: null, load: () => enlarge(uri) }]
   const thumbs = await PdfThumbnail.generateAllPages(toFileUri(uri), { quality: 95, maxWidth: WORKING_EDGE, maxHeight: WORKING_EDGE })
-  return thumbs.map((t) => () => enlarge(t.uri))
+  return thumbs.map((t) => ({ ratio: t.height / Math.max(1, t.width), load: () => enlarge(t.uri) }))
+}
+
+// Every page of a PDF or photo as a picture the markup editor can draw on. These are private copies
+// in the cache; the PDF or photo they came from is never touched.
+const MARKUP_EDGE = 2000
+
+export async function markupShots(uri: string, pdf: boolean): Promise<Shot[]> {
+  if (!pdf) {
+    const out = await ImageManipulator.manipulateAsync(toFileUri(uri), [], { compress: 0.95, format: ImageManipulator.SaveFormat.JPEG })
+    const longest = Math.max(out.width, out.height)
+    if (longest <= WORKING_EDGE) return [{ uri: out.uri, width: out.width, height: out.height }]
+    const resize = out.width >= out.height ? { width: WORKING_EDGE } : { height: WORKING_EDGE }
+    const small = await ImageManipulator.manipulateAsync(out.uri, [{ resize }], { compress: 0.95, format: ImageManipulator.SaveFormat.JPEG })
+    return [{ uri: small.uri, width: small.width, height: small.height }]
+  }
+  const thumbs = await PdfThumbnail.generateAllPages(toFileUri(uri), { quality: 92, maxWidth: MARKUP_EDGE, maxHeight: MARKUP_EDGE * 1.5 })
+  return thumbs.map((t) => ({ uri: t.uri, width: t.width, height: t.height }))
 }

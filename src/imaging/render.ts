@@ -20,6 +20,8 @@ import {
 import { File } from 'expo-file-system'
 import * as ImageManipulator from 'expo-image-manipulator'
 import { detectDocument, rgbaToGray } from './autoCrop'
+import { flatToQuad } from './frames'
+import { loadDocModel } from './mlDetect'
 import { MIN_PAGE_SCORE, detectNative } from './nativeDetect'
 import { adjustmentToParams, colorMatrix, filterColorParams, type FilterId } from './filters'
 import { isFullQuad, quadSize, rectQuad, scaleQuad, solveHomography, toColumnMajor, type Quad } from './geometry'
@@ -393,6 +395,8 @@ function drawStroke(canvas: SkCanvas, stroke: Stroke, w: number, h: number, shor
     if (stroke.kind === 'highlight') {
       paint.setAlphaf(0.45)
       paint.setBlendMode(BlendMode.Multiply)
+    } else if (stroke.kind === 'pencil') {
+      paint.setAlphaf(0.78)
     }
   }
   if (stroke.points.length === 2) {
@@ -525,7 +529,7 @@ function dropTemp(uri: string) {
   }
 }
 
-function quadFromImage(image: SkImage, edge: number): Quad | null {
+async function quadFromImage(image: SkImage, edge: number): Promise<Quad | null> {
   const sw = Math.min(edge, image.width())
   const sh = Math.max(1, Math.round((image.height() / image.width()) * sw))
   const surface = makeSurface(sw, sh)
@@ -546,6 +550,16 @@ function quadFromImage(image: SkImage, edge: number): Quad | null {
   if (!pixels) return null
   const rgba = pixels as ArrayLike<number>
   const gray = rgbaToGray(rgba, sw, sh)
+  // The page-finding model, when one is set up, is asked first and trusted when it finds a page.
+  const model = await loadDocModel()
+  if (model) {
+    try {
+      const look = await model.look(gray, sw, sh)
+      if (look.quad) return scaleQuad(flatToQuad(look.quad), image.width(), image.height())
+    } catch {
+      // Fall through to the OpenCV and JavaScript searches.
+    }
+  }
   let found = detectNative(gray, sw, sh)
   if (!found || found.score < NATIVE_SURE) {
     const fallback = detectDocument(gray, sw, sh, false, rgba)
@@ -559,11 +573,11 @@ function quadFromImage(image: SkImage, edge: number): Quad | null {
 // first shrunk by the phone's own image code, which is far quicker than opening it at full size.
 export async function detectQuad(uri: string, size?: { width: number; height: number }): Promise<Quad | null> {
   await nextTurn()
-  if (!size || cache.has(uri)) return quadFromImage(await loadImage(uri), DETECT_EDGE)
+  if (!size || cache.has(uri)) return await quadFromImage(await loadImage(uri), DETECT_EDGE)
   const shrunk = await ImageManipulator.manipulateAsync(uri, [{ resize: { width: DETECT_EDGE + 60 } }], { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG })
   try {
     const image = await loadImage(shrunk.uri, false)
-    const found = quadFromImage(image, DETECT_EDGE)
+    const found = await quadFromImage(image, DETECT_EDGE)
     return found ? scaleQuad(found, size.width / image.width(), size.height / image.height()) : null
   } finally {
     dropTemp(shrunk.uri)

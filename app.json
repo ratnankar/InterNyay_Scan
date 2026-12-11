@@ -37,12 +37,6 @@
       "@react-native-google-signin/google-signin",
       "./plugins/withLowMemoryGradle",
       [
-        "react-native-document-scanner-plugin",
-        {
-          "cameraPermission": "InterNyay Scan uses the camera to scan your legal documents."
-        }
-      ],
-      [
         "expo-build-properties",
         {
           "ios": {

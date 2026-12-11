@@ -6,6 +6,9 @@ import type { Point, Quad } from './geometry'
 export type LumaLook = { quad: number[] | null; score: number; width: number; height: number }
 
 const FINE_LONG_EDGE = 320
+// The OpenCV search gets a larger frame: it looks for the page on a half-size copy, so at 320 it was working on
+// about 160 px, too little to see a low-contrast edge. A VGA frame (640) is searched at 320 and snapped at 640.
+const NATIVE_LONG_EDGE = 640
 const MIN_SCORE = 0.7
 
 export function shrinkLuma(src: Uint8Array, stride: number, sw: number, sh: number, factor: number): { data: Uint8Array; width: number; height: number } {
@@ -36,6 +39,11 @@ export function shrinkLuma(src: Uint8Array, stride: number, sw: number, sh: numb
     }
   }
   return { data, width, height }
+}
+
+export function nativeLuma(luma: Uint8Array, stride: number, sw: number, sh: number): { data: Uint8Array; width: number; height: number } {
+  const factor = Math.max(1, Math.floor(Math.max(sw, sh) / NATIVE_LONG_EDGE))
+  return shrinkLuma(luma, stride, sw, sh, factor)
 }
 
 export function fineLuma(luma: Uint8Array, stride: number, sw: number, sh: number): { data: Uint8Array; width: number; height: number } {

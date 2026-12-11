@@ -12,9 +12,10 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { Button } from '@/components/ui'
 import { MAX_PAGES } from '@/constants'
 import { type Quad, shareUnderBox } from '@/imaging/geometry'
-import { type LumaLook, fineLuma, flatToQuad, lookAtLuma } from '@/imaging/frames'
+import { type LumaLook, fineLuma, flatToQuad, lookAtLuma, nativeLuma } from '@/imaging/frames'
 import { quadToView } from '@/imaging/live'
 import { createLiveTracker } from '@/imaging/liveTracker'
+import { type MlDetector, loadDocModel } from '@/imaging/mlDetect'
 import { lookNative, nativeAvailable } from '@/imaging/nativeDetect'
 import { importFromGallery, pageFromPhoto } from '@/pipeline/importPages'
 import type { EditPage } from '@/pipeline/types'
@@ -75,6 +76,10 @@ export function InAppCamera() {
   const assist = useSharedValue(0)
   const inflight = useSharedValue(false)
   const native = useMemo(() => nativeAvailable(), [])
+  // The page-finding model (see imaging/docModel.ts). Once it has loaded it does the searching; OpenCV and the
+  // JavaScript search are the fallback while it has not, or when no model is set up.
+  const ml = useRef<MlDetector | null>(null)
+  const mlReady = useSharedValue(false)
   const lastRun = useSharedValue(0)
   const lastLook = useRef(0)
   // The latest page outline the camera showed (0..1 of the frame), kept for the shutter.
@@ -185,17 +190,30 @@ export function InAppCamera() {
   )
 
   const deliverNative = useCallback(
-    (data: Uint8Array, w: number, h: number) => {
+    async (data: Uint8Array, w: number, h: number) => {
       try {
-        const look = lookNative(data, w, h)
-        if (!detecting.value) return
-        assist.value = look.quad ? 0 : ASSIST_FRAMES
+        const model = ml.current
+        let look: LumaLook | null = null
+        if (model) {
+          try {
+            look = await model.look(data, w, h)
+          } catch {
+            // A model that fails is switched off for this session; the other searches take over.
+            ml.current = null
+            mlReady.value = false
+            look = null
+          }
+        }
+        if (!look && native) look = lookNative(data, w, h)
+        if (!look || !detecting.value) return
+        // The JavaScript search only helps when OpenCV is doing the searching; the model needs no helper.
+        assist.value = look.quad || model ? 0 : ASSIST_FRAMES
         deliver(look)
       } finally {
         inflight.value = false
       }
     },
-    [assist, inflight, detecting, deliver],
+    [assist, inflight, detecting, deliver, native, mlReady],
   )
 
   // The JavaScript search is the one that finds a page OpenCV misses (white paper on a white desk, a cluttered
@@ -214,13 +232,14 @@ export function InAppCamera() {
       try {
         const now = Date.now()
         if (!detecting.value || now - lastRun.value < 70) return
-        const viaNative = native && assist.value === 0
+        const viaNative = (native || mlReady.value) && assist.value === 0
         if (viaNative && inflight.value && now - lastRun.value < 350) return
         lastRun.value = now
         const plane = frame.getPlanes()[0]
         const luma = new Uint8Array(plane.getPixelBuffer())
         if (viaNative) {
-          const small = fineLuma(luma, plane.bytesPerRow, plane.width, plane.height)
+          // The model only needs about 320 px; OpenCV is given the larger frame.
+          const small = mlReady.value ? fineLuma(luma, plane.bytesPerRow, plane.width, plane.height) : nativeLuma(luma, plane.bytesPerRow, plane.width, plane.height)
           inflight.value = true
           scheduleOnRN(deliverNative, small.data, small.width, small.height)
           return
@@ -232,11 +251,23 @@ export function InAppCamera() {
         frame.dispose()
       }
     },
-    [detecting, lastRun, searching, assist, inflight, native, deliverJs, deliverNative],
+    [detecting, lastRun, searching, assist, inflight, native, mlReady, deliverJs, deliverNative],
   )
 
   const frameOutput = useFrameOutput({ targetResolution: CommonResolutions.VGA_4_3, pixelFormat: 'yuv', enablePhysicalBufferRotation: true, onFrame })
   const outputs = useMemo(() => [photoOutput, frameOutput], [photoOutput, frameOutput])
+
+  useEffect(() => {
+    let alive = true
+    void loadDocModel().then((detector) => {
+      if (!alive || !detector) return
+      ml.current = detector
+      mlReady.value = true
+    })
+    return () => {
+      alive = false
+    }
+  }, [mlReady])
 
   useEffect(() => {
     const on = mode === 'auto' && ready && hasPermission && active && !busy

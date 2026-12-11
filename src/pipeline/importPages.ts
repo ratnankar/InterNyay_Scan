@@ -62,7 +62,7 @@ async function normalize(uri: string, sessionId: string, autoCrop: boolean, crop
     quad = await detecting
     if (autoCrop) quad = reconcileQuad(quad, hint, work.width, work.height)
   } finally {
-    removeScannerTemp(work.uri)
+    removeTempFile(work.uri)
   }
 
   if (autoCrop) {
@@ -87,7 +87,7 @@ async function normalize(uri: string, sessionId: string, autoCrop: boolean, crop
   }
 }
 
-function removeScannerTemp(uri: string) {
+function removeTempFile(uri: string) {
   try {
     const f = new File(toFileUri(uri))
     if (f.exists) f.delete()
@@ -101,7 +101,7 @@ function removeScannerTemp(uri: string) {
 export async function pageFromPhoto(uri: string, sessionId: string, crop: CropShare | null, detect = true, seen: Quad | null = null): Promise<EditPage> {
   // A cropped shot (ID card) has its box fixed, so no page is looked for.
   const page = await normalize(uri, sessionId, detect && !crop, crop, seen)
-  removeScannerTemp(uri)
+  removeTempFile(uri)
   return page
 }
 
@@ -142,8 +142,8 @@ export async function importFromPdf(sessionId: string, max: number): Promise<Edi
     pages.push(await normalize(thumb.uri, sessionId, false))
   }
   // Pages past the limit were drawn too, so every drawn page is removed.
-  thumbs.forEach((thumb) => removeScannerTemp(thumb.uri))
-  removeScannerTemp(asset.uri)
+  thumbs.forEach((thumb) => removeTempFile(thumb.uri))
+  removeTempFile(asset.uri)
   return pages
 }
 
