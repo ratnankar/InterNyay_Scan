@@ -1,3 +1,4 @@
+import { userMessage } from '@/utils/errors'
 import { router, useLocalSearchParams } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect, useRef, useState } from 'react'
@@ -68,7 +69,7 @@ export default function Camera() {
         router.replace('/edit')
       } catch (e) {
         warn()
-        Alert.alert('Could not add pages', e instanceof Error && e.message.length > 0 ? e.message : 'Please try again.')
+        Alert.alert('Could not add pages', userMessage(e, 'Please try again.'))
         router.back()
       }
     }

@@ -1,3 +1,4 @@
+import { userMessage } from '@/utils/errors'
 import { Feather } from '@expo/vector-icons'
 import * as Clipboard from 'expo-clipboard'
 import { File } from 'expo-file-system'
@@ -119,7 +120,7 @@ export default function OcrScreen() {
         const loaders = await fileShots(uri, isPdf)
         if (!cancelled) setFile({ status: 'ready', name: label, message: '', items: loaders.map((load, i) => ({ key: `${base}:${i}`, load })) })
       } catch (e) {
-        if (!cancelled) setFile({ status: 'error', items: [], name: '', message: e instanceof Error ? e.message : 'Please try again.' })
+        if (!cancelled) setFile({ status: 'error', items: [], name: '', message: userMessage(e, 'Please try again.') })
       }
     })()
     return () => {
@@ -163,7 +164,7 @@ export default function OcrScreen() {
         }
         if (!cancelled) setRun({ status: 'done', text: parts.join('\n\n'), message: '', first: list.length === 1 ? first : null })
       } catch (e) {
-        if (!cancelled) setRun({ status: 'error', text: '', message: e instanceof Error ? e.message : 'Please try again.', first: null })
+        if (!cancelled) setRun({ status: 'error', text: '', message: userMessage(e, 'Please try again.'), first: null })
       }
     })()
     return () => {
@@ -176,7 +177,7 @@ export default function OcrScreen() {
   const failed = prepFailed || (reading && run.status === 'error')
   const empty = !loading && !failed && text.trim().length === 0
   const busyMessage = preparing ? file.message : run.message
-  const failMessage = prepFailed ? `The file could not be opened. ${file.message}` : `The page could not be read. ${run.message}`
+  const failMessage = prepFailed ? `The file could not be opened. ${file.message}` : `This page could not be read. ${run.message}`
 
   // Picking words on the image needs a single page that has words to pick.
   const page = reading && scope === 'page' && !loading && !failed ? run.first : null

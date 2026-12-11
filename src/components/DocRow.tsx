@@ -1,23 +1,44 @@
 import { Feather } from '@expo/vector-icons'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { useRef, useState } from 'react'
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { Doc } from '@/api/types'
+import { previewDocument } from '@/pdf/documentPdf'
+import { userMessage } from '@/utils/errors'
 import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
 import { formatDate } from '@/utils/format'
 
-export function DocRow({ doc, onPress, context }: { doc: Doc; onPress: () => void; context?: string }) {
+export function DocRow({ doc, onMore, context }: { doc: Doc; onMore: () => void; context?: string }) {
   const { colors, type } = useTheme()
   const styles = useStyles(makeStyles)
   const scan = doc.source === 'MOBILE_SCAN'
   const parts = [doc.type, formatDate(doc.uploadedAt ?? doc.date), doc.pageCount ? `${doc.pageCount} pg` : null].filter(Boolean)
+  const [opening, setOpening] = useState(false)
+  const busy = useRef(false)
+
+  // A tap opens the document. A second tap while it is still downloading is ignored.
+  const open = async () => {
+    if (busy.current) return
+    busy.current = true
+    setOpening(true)
+    try {
+      await previewDocument(doc)
+    } catch (e) {
+      Alert.alert('Could not open', userMessage(e, 'Check your connection, then try again.'))
+    } finally {
+      busy.current = false
+      setOpening(false)
+    }
+  }
+
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => void open()}
       accessibilityRole="button"
-      accessibilityLabel={`${doc.name}. ${parts.join(', ')}. Open actions`}
+      accessibilityLabel={`${doc.name}. ${parts.join(', ')}. Open document`}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
       <View style={[styles.icon, scan && styles.iconScan]}>
-        <Feather name={scan ? 'camera' : 'file-text'} size={20} color={colors.barDeep} />
+        {opening ? <ActivityIndicator color={colors.barDeep} /> : <Feather name={scan ? 'camera' : 'file-text'} size={20} color={colors.barDeep} />}
       </View>
       <View style={styles.body}>
         <Text style={styles.name} numberOfLines={2}>
@@ -32,7 +53,9 @@ export function DocRow({ doc, onPress, context }: { doc: Doc; onPress: () => voi
           </Text>
         ) : null}
       </View>
-      <Feather name="more-vertical" size={20} color={colors.inkFaint} style={styles.more} />
+      <Pressable onPress={onMore} hitSlop={8} style={styles.more} accessibilityRole="button" accessibilityLabel={`More actions for ${doc.name}`}>
+        <Feather name="more-vertical" size={20} color={colors.inkFaint} />
+      </Pressable>
     </Pressable>
   )
 }
@@ -54,6 +77,6 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   iconScan: { backgroundColor: colors.barTint },
   body: { flex: 1, gap: 2 },
   name: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 21, color: colors.ink },
-  more: { alignSelf: 'center' },
+  more: { alignSelf: 'stretch', width: 32, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.75 },
 })

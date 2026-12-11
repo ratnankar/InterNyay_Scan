@@ -31,7 +31,7 @@ export default function Folder() {
         data={docs.data ?? []}
         keyExtractor={(d) => d.id}
         contentContainerStyle={styles.content}
-        renderItem={({ item }) => <DocRow doc={item} onPress={() => setSelected(item)} />}
+        renderItem={({ item }) => <DocRow doc={item} onMore={() => setSelected(item)} />}
         ListEmptyComponent={
           docs.isLoading ? (
             <SkeletonRows count={4} />

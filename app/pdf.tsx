@@ -1,3 +1,4 @@
+import { userMessage } from '@/utils/errors'
 import { Feather } from '@expo/vector-icons'
 import { router, useLocalSearchParams } from 'expo-router'
 import { File } from 'expo-file-system'
@@ -81,7 +82,7 @@ export default function PdfViewer() {
     try {
       if (uri) await sharePdf(new File(uri), name ?? 'Document')
     } catch (e) {
-      Alert.alert('Could not share', e instanceof Error ? e.message : 'Please try again.')
+      Alert.alert('Could not share', userMessage(e, 'Please try again.'))
     }
   }
 
@@ -89,7 +90,7 @@ export default function PdfViewer() {
     try {
       if (uri) await Print.printAsync({ uri })
     } catch (e) {
-      Alert.alert('Could not print', e instanceof Error ? e.message : 'Please try again.')
+      Alert.alert('Could not print', userMessage(e, 'Please try again.'))
     }
   }
 
@@ -213,6 +214,7 @@ export default function PdfViewer() {
     <Screen edges={['top', 'bottom']}>
       <Header
         title={name ?? 'Document'}
+        leftTitle
         onBack={() => router.back()}
         right={
           <View style={styles.actions}>

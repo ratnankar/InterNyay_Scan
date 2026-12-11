@@ -148,7 +148,7 @@ export default function Home() {
             <Text style={[type.caption, styles.stepsFoot]}>Your first upload will appear here under Recent scans.</Text>
           </Card>
         ) : (
-          scans.map((d) => <DocRow key={d.id} doc={d} context={describe(d.clientId, d.caseId)} onPress={() => setSelected(d)} />)
+          scans.map((d) => <DocRow key={d.id} doc={d} context={describe(d.clientId, d.caseId)} onMore={() => setSelected(d)} />)
         )}
       </ScrollView>
       <DocActions doc={selected} onClose={() => setSelected(null)} />

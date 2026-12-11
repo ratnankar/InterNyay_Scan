@@ -1,3 +1,4 @@
+import { userMessage } from '@/utils/errors'
 import { useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
 import { useState } from 'react'
@@ -31,7 +32,7 @@ export function DocActions({ doc, onClose }: { doc: Doc | null; onClose: () => v
     void client.invalidateQueries({ queryKey: ['documents'] })
   }
 
-  const fail = (e: unknown) => Alert.alert('Something went wrong', e instanceof Error ? e.message : 'Please try again.')
+  const fail = (e: unknown) => Alert.alert('Something went wrong', userMessage(e, 'Please try again.'))
 
   const handle = async (id: string) => {
     if (!doc) return

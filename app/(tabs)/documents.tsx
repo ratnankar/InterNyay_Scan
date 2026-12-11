@@ -1,3 +1,4 @@
+import { userMessage } from '@/utils/errors'
 import { useMemo, useState } from 'react'
 import { ActivityIndicator, FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useAllDocuments } from '@/api/queries'
@@ -68,7 +69,7 @@ export default function Documents() {
             ) : null}
           </View>
         }
-        renderItem={({ item }) => <DocRow doc={item} context={describe(item.clientId, item.caseId)} onPress={() => setSelected(item)} />}
+        renderItem={({ item }) => <DocRow doc={item} context={describe(item.clientId, item.caseId)} onMore={() => setSelected(item)} />}
         ListEmptyComponent={
           documents.isLoading ? (
             <SkeletonRows count={5} />
@@ -76,7 +77,7 @@ export default function Documents() {
             <EmptyState
               icon="wifi-off"
               title="Could not load documents"
-              message={documents.error instanceof Error ? documents.error.message : 'Check your connection, then try again.'}
+              message={userMessage(documents.error, 'Check your connection, then try again.')}
               action="Try again"
               onAction={() => void documents.refetch()}
             />

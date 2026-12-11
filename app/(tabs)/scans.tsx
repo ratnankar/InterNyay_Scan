@@ -1,3 +1,4 @@
+import { userMessage } from '@/utils/errors'
 import { useMemo, useState } from 'react'
 import { ActivityIndicator, Alert, FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useNameLookups } from '@/api/lookups'
@@ -70,7 +71,7 @@ export default function MyScans() {
     try {
       await runUpload(row.id)
     } catch (e) {
-      Alert.alert('Upload failed', e instanceof Error ? e.message : 'Please try again.')
+      Alert.alert('Upload failed', userMessage(e, 'Please try again.'))
     }
     refetchPending()
   }
@@ -172,7 +173,7 @@ export default function MyScans() {
         maxToRenderPerBatch={PAGE_SIZE}
         windowSize={11}
         ListFooterComponent={paged.hasMore ? <ActivityIndicator color={colors.bar} style={styles.more} /> : undefined}
-        renderItem={({ item }) => <DocRow doc={item} context={describe(item.clientId, item.caseId)} onPress={() => setSelected(item)} />}
+        renderItem={({ item }) => <DocRow doc={item} context={describe(item.clientId, item.caseId)} onMore={() => setSelected(item)} />}
         ListEmptyComponent={
           documents.isLoading ? (
             <SkeletonRows count={4} />
@@ -180,7 +181,7 @@ export default function MyScans() {
             <EmptyState
               icon="wifi-off"
               title="Could not load scans"
-              message={documents.error instanceof Error ? documents.error.message : 'Check your connection, then try again.'}
+              message={userMessage(documents.error, 'Check your connection, then try again.')}
               action="Try again"
               onAction={() => void documents.refetch()}
             />

@@ -1,3 +1,4 @@
+import { userMessage } from '@/utils/errors'
 import { AntDesign, Feather } from '@expo/vector-icons'
 import { StatusBar } from 'expo-status-bar'
 import { useRef, useState } from 'react'
@@ -38,7 +39,7 @@ export default function Login() {
       await signIn(email, password, account)
     } catch (e) {
       warn()
-      setError(e instanceof Error ? e.message : 'Sign in failed. Check your details and try again.')
+      setError(userMessage(e, 'Sign in failed. Check your details and try again.'))
       setBusy(false)
     }
   }
@@ -52,7 +53,7 @@ export default function Login() {
       if (idToken) await signInWithGoogle(idToken, account)
     } catch (e) {
       warn()
-      const message = e instanceof Error ? e.message : 'Google sign-in failed. Please try again.'
+      const message = userMessage(e, 'Google sign-in failed. Please try again.')
       setError(message.replace(/ — open the Register tab to create one/, '. Create the account on the InterNyay website first.'))
     } finally {
       setGoogleBusy(false)

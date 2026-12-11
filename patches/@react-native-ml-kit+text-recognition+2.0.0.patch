@@ -1,0 +1,16 @@
+diff --git a/node_modules/@react-native-ml-kit/text-recognition/android/src/main/java/com/rnmlkit/textrecognition/TextRecognitionModule.java b/node_modules/@react-native-ml-kit/text-recognition/android/src/main/java/com/rnmlkit/textrecognition/TextRecognitionModule.java
+index 004bfb3..faedd66 100644
+--- a/node_modules/@react-native-ml-kit/text-recognition/android/src/main/java/com/rnmlkit/textrecognition/TextRecognitionModule.java
++++ b/node_modules/@react-native-ml-kit/text-recognition/android/src/main/java/com/rnmlkit/textrecognition/TextRecognitionModule.java
+@@ -189,8 +189,9 @@ public class TextRecognitionModule extends ReactContextBaseJavaModule {
+                                     promise.reject("Text recognition failed", e);
+                                 }
+                             });
+-        } catch (IOException e) {
+-            e.printStackTrace();
++        } catch (Exception e) {
++            // Keeps the full trace in logcat: adb logcat -s InterNyayOCR
++            android.util.Log.e("InterNyayOCR", "recognize failed", e);
+             promise.reject("Text recognition failed", e);
+         }
+     }

@@ -1,3 +1,4 @@
+import { userMessage } from '@/utils/errors'
 import { router } from 'expo-router'
 import { Alert } from 'react-native'
 import { MAX_PAGES } from '@/constants'
@@ -19,8 +20,7 @@ async function collectPages(source: ImportSource): Promise<EditPage[]> {
     if (source === 'gallery') return await importFromGallery(sessionId, room)
     return await importFromPdf(sessionId, room)
   } catch (e) {
-    const message = e instanceof Error ? e.message : ''
-    Alert.alert('Could not add pages', message.length > 0 ? message : 'Please try again.')
+    Alert.alert('Could not add pages', userMessage(e))
     return []
   }
 }

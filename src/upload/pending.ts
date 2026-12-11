@@ -1,3 +1,4 @@
+import { userMessage } from '@/utils/errors'
 import { Directory, File, Paths } from 'expo-file-system'
 import { getDb } from '@/db'
 import type { OcrPayload } from '@/ocr/types'
@@ -174,7 +175,7 @@ export async function uploadPending(id: string, onProgress: (fraction: number) =
     if (dir.exists) dir.delete()
     return doc
   } catch (e) {
-    const message = e instanceof Error ? e.message : 'The upload failed.'
+    const message = userMessage(e, 'The upload failed.')
     await setStatus(id, 'FAILED', message, null)
     throw e
   }

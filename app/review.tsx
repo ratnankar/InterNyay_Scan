@@ -1,3 +1,4 @@
+import { userMessage } from '@/utils/errors'
 import { Feather } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -64,7 +65,7 @@ export default function Review() {
       useDraft.getState().setPrepared(result)
       useDraft.getState().setText(joinPageText(result.ocr))
     } catch (e) {
-      setPrepError(e instanceof Error ? e.message : 'The pages could not be processed.')
+      setPrepError(userMessage(e, 'The pages could not be processed.'))
     } finally {
       running.current = false
       setStage(null)
@@ -140,7 +141,7 @@ export default function Review() {
       success()
       setDone(true)
     } catch (e) {
-      setUploadError(e instanceof Error ? e.message : 'The upload failed.')
+      setUploadError(userMessage(e, 'The upload failed.'))
     } finally {
       setUploading(false)
     }
@@ -154,7 +155,7 @@ export default function Review() {
       if (action === 'preview') await previewPdf(file)
       else await sharePdf(file, draft.name)
     } catch (e) {
-      Alert.alert('PDF failed', e instanceof Error ? e.message : 'Please try again.')
+      Alert.alert('PDF failed', userMessage(e, 'Please try again.'))
     } finally {
       setPdfBusy(false)
     }

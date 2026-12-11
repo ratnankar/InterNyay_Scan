@@ -1,3 +1,4 @@
+import { userMessage } from '@/utils/errors'
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons'
 import Slider from '@react-native-community/slider'
 import { router, useNavigation } from 'expo-router'
@@ -148,7 +149,7 @@ export default function Edit() {
       if (action === 'preview') await previewPdf(file)
       else await sharePdf(file, name)
     } catch (e) {
-      Alert.alert('PDF failed', e instanceof Error ? e.message : 'Please try again.')
+      Alert.alert('PDF failed', userMessage(e, 'Please try again.'))
     } finally {
       setBusy(false)
     }

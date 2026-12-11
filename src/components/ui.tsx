@@ -34,17 +34,19 @@ export function Header({
   onBack,
   right,
   sideWidth,
+  leftTitle,
 }: {
   title: string
   onBack?: () => void
   right?: ReactNode
   sideWidth?: number
+  leftTitle?: boolean
 }) {
   const { colors } = useTheme()
   const styles = useStyles(makeStyles)
   return (
     <View style={styles.header}>
-      <View style={[styles.headerSide, sideWidth ? { width: sideWidth } : null]}>
+      <View style={[styles.headerSide, (leftTitle || !right) && styles.headerNarrow, sideWidth ? { width: sideWidth } : null]}>
         {onBack ? (
           <Pressable
             onPress={onBack}
@@ -57,10 +59,10 @@ export function Header({
           </Pressable>
         ) : null}
       </View>
-      <Text style={styles.headerTitle} numberOfLines={1} accessibilityRole="header">
+      <Text style={[styles.headerTitle, leftTitle && styles.headerTitleLeft]} numberOfLines={1} accessibilityRole="header">
         {title}
       </Text>
-      <View style={[styles.headerSide, styles.headerRight, sideWidth ? { width: sideWidth } : null]}>{right}</View>
+      <View style={[styles.headerSide, styles.headerRight, !right && styles.headerNarrow, leftTitle && styles.headerFit, sideWidth ? { width: sideWidth } : null]}>{right}</View>
     </View>
   )
 }
@@ -497,6 +499,10 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   headerSide: { width: 108, justifyContent: 'center' },
   back: { width: hit, height: hit, alignItems: 'center', justifyContent: 'center' },
   headerRight: { alignItems: 'flex-end' },
+  // Without buttons on the right, both sides stay narrow so the title has room and is still centred.
+  headerNarrow: { width: hit },
+  headerFit: { width: 'auto' },
+  headerTitleLeft: { textAlign: 'left', paddingHorizontal: space.xs },
   headerTitle: { flex: 1, textAlign: 'center', fontFamily: fonts.serif, fontSize: 18, color: colors.ink },
   button: {
     minHeight: 48,

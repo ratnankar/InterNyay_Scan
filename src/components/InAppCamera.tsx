@@ -1,3 +1,4 @@
+import { userMessage } from '@/utils/errors'
 import { Feather } from '@expo/vector-icons'
 import { Canvas, Circle, Group, Path } from '@shopify/react-native-skia'
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
@@ -343,7 +344,7 @@ export function InAppCamera() {
       success()
     } catch (e) {
       warn()
-      Alert.alert('Could not capture', e instanceof Error && e.message.length > 0 ? e.message : 'Please try again.')
+      Alert.alert('Could not capture', userMessage(e, 'Please try again.'))
     } finally {
       setBusy(false)
     }
@@ -369,7 +370,7 @@ export function InAppCamera() {
         register(imported)
       }
     } catch (e) {
-      Alert.alert('Could not add photos', e instanceof Error && e.message.length > 0 ? e.message : 'Please try again.')
+      Alert.alert('Could not add photos', userMessage(e, 'Please try again.'))
     } finally {
       setBusy(false)
     }
