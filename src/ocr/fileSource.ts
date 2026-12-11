@@ -6,7 +6,7 @@ import { WORKING_EDGE } from '@/constants'
 import { toFileUri } from '@/utils/format'
 
 export type Shot = { uri: string; width: number; height: number }
-export type PickedFile = { uri: string; name: string; pdf: boolean }
+type PickedFile = { uri: string; name: string; pdf: boolean }
 
 // Text is easier to read when letters are not tiny, and very large images use too much memory.
 const MIN_EDGE = 2200
@@ -38,6 +38,6 @@ export async function openDocument(doc: { id: string; name: string }): Promise<s
 // One loader per page. Pages are turned into images only when they are opened.
 export async function fileShots(uri: string, pdf: boolean): Promise<(() => Promise<Shot>)[]> {
   if (!pdf) return [() => enlarge(uri)]
-  const thumbs = await PdfThumbnail.generateAllPages(toFileUri(uri), { quality: 95 })
+  const thumbs = await PdfThumbnail.generateAllPages(toFileUri(uri), { quality: 95, maxWidth: WORKING_EDGE, maxHeight: WORKING_EDGE })
   return thumbs.map((t) => () => enlarge(t.uri))
 }

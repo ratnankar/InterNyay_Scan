@@ -30,6 +30,7 @@ const wordCount = (text: string) => (text.trim().length === 0 ? 0 : text.trim().
 
 // OCR screen. It reads text on the phone and shows it on the page image, where words can be picked.
 //   ?id=<pageId>        a page of the scan being edited
+//   ?uri=&name=&page=   the PDF open in the viewer, starting at that page
 //   ?docId=&name=       any document saved in InterNyay (downloaded, then read)
 //   ?pick=1             any PDF or photo chosen from the phone
 //   ?source=draft       the text already read for the scan being uploaded (read only, no image)
@@ -57,17 +58,17 @@ function PagerButton({ icon, label, disabled, onPress }: { icon: ComponentProps<
 export default function OcrScreen() {
   const { type, colors } = useTheme()
   const styles = useStyles(makeStyles)
-  const { id, docId, name: docName, pick, source } = useLocalSearchParams<{ id?: string; docId?: string; name?: string; pick?: string; source?: string }>()
+  const { id, docId, name: docName, pick, source, uri: viewUri, page: viewPage } = useLocalSearchParams<{ uri?: string; page?: string; id?: string; docId?: string; name?: string; pick?: string; source?: string }>()
   const pages = useDraft((s) => s.pages)
   const sessionId = useDraft((s) => s.sessionId)
   const draftText = useDraft((s) => s.text)
   const language = OCR_LANGUAGE
 
-  const mode = source === 'draft' ? 'text' : docId ? 'doc' : pick ? 'pick' : 'pages'
+  const mode = source === 'draft' ? 'text' : docId ? 'doc' : viewUri ? 'view' : pick ? 'pick' : 'pages'
   const [scope, setScope] = useState<Scope>('page')
   const [tab, setTab] = useState<Tab>('image')
   const [zoom, setZoom] = useState(1)
-  const [index, setIndex] = useState(() => Math.max(0, pages.findIndex((p) => p.id === id)))
+  const [index, setIndex] = useState(() => (viewUri ? Number(viewPage) || 0 : Math.max(0, pages.findIndex((p) => p.id === id))))
   const [picked, setPicked] = useState<Set<number>>(new Set())
   const [run, setRun] = useState<Run>({ status: 'running', text: '', message: '', first: null })
   const [file, setFile] = useState<FileState>({ status: 'loading', items: [], name: '', message: 'Opening the file' })
@@ -86,7 +87,7 @@ export default function OcrScreen() {
 
   // Saved documents are downloaded and a chosen file is opened; then each page becomes an image.
   useEffect(() => {
-    if (mode !== 'doc' && mode !== 'pick') return
+    if (mode !== 'doc' && mode !== 'pick' && mode !== 'view') return
     let cancelled = false
     setFile({ status: 'loading', items: [], name: '', message: mode === 'doc' ? 'Downloading the document' : 'Opening the file' })
     void (async () => {
@@ -99,6 +100,10 @@ export default function OcrScreen() {
           uri = await openDocument({ id: docId as string, name: docName ?? 'document' })
           label = docName ?? 'Document'
           base = `doc:${docId}`
+        } else if (mode === 'view') {
+          uri = viewUri as string
+          label = docName ?? 'Document'
+          base = `view:${uri}:${new File(uri).size}`
         } else {
           const chosen = await pickOcrFile()
           if (!chosen) {
@@ -120,12 +125,12 @@ export default function OcrScreen() {
     return () => {
       cancelled = true
     }
-  }, [mode, docId, docName, attempt])
+  }, [mode, docId, docName, viewUri, attempt])
 
   const items = mode === 'pages' ? pageItems : file.items
   const at = Math.min(index, Math.max(0, items.length - 1))
-  const preparing = (mode === 'doc' || mode === 'pick') && file.status === 'loading'
-  const prepFailed = (mode === 'doc' || mode === 'pick') && file.status === 'error'
+  const preparing = (mode === 'doc' || mode === 'pick' || mode === 'view') && file.status === 'loading'
+  const prepFailed = (mode === 'doc' || mode === 'pick' || mode === 'view') && file.status === 'error'
   const reading = mode !== 'text' && !preparing && !prepFailed
 
   useEffect(() => {
@@ -203,7 +208,7 @@ export default function OcrScreen() {
     }
   }
 
-  const label = mode === 'pick' || mode === 'doc' ? file.name || docName || '' : ''
+  const label = mode === 'pick' || mode === 'doc' || mode === 'view' ? file.name || docName || '' : ''
 
   return (
     <Screen edges={['top', 'bottom']}>

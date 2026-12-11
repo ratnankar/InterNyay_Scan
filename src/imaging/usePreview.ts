@@ -9,7 +9,7 @@ function keyOf(page: EditPage, edge: number, variant: string) {
   return `${page.id}:${page.rev}:${edge}:${page.pageSize}:${variant}`
 }
 
-export type Preview = { uri: string | null; busy: boolean; error: boolean; rev: number | null }
+type Preview = { uri: string | null; busy: boolean; error: boolean; rev: number | null }
 
 // `variant` separates previews of the same page that differ only by what the caller changed
 // locally (for example an editor's unsaved strokes).

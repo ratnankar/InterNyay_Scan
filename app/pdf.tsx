@@ -2,8 +2,8 @@ import { Feather } from '@expo/vector-icons'
 import { router, useLocalSearchParams } from 'expo-router'
 import { File } from 'expo-file-system'
 import * as Print from 'expo-print'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, FlatList, Image, type LayoutChangeEvent, PanResponder, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, Alert, Animated, Image, PanResponder, Pressable, StyleSheet, Text, View, type ViewInstance, useWindowDimensions } from 'react-native'
 import PdfThumbnail, { PdfThumbnailErrorCodes } from 'react-native-pdf-thumbnail'
 import { EmptyState, Header, Screen } from '@/components/ui'
 import { sharePdf } from '@/pdf/localPdf'
@@ -15,8 +15,9 @@ const MIN_ZOOM = 1
 const MAX_ZOOM = 5
 const STEP = 1.5
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
-// Wide enough to stay sharp at the largest zoom on a phone screen, small enough to draw quickly.
-const PAGE_PX = 2800
+// Pixel limits for a drawn page: sharp when zoomed in, without using too much memory.
+const PAGE_PX = 2400
+const PAGE_MAX_HEIGHT = 3400
 
 export default function PdfViewer() {
   const { colors, type } = useTheme()
@@ -26,31 +27,42 @@ export default function PdfViewer() {
   const [pages, setPages] = useState<PageImage[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [done, setDone] = useState(false)
-  const [zoom, setZoom] = useState(1)
-  const [live, setLive] = useState(1)
-  const view = useRef({ w: 0, h: 0 })
-  const offset = useRef({ x: 0, y: 0 })
-  const hScroll = useRef<ScrollViewInstance>(null)
-  const list = useRef<FlatList<PageImage>>(null)
-  const zoomRef = useRef(1)
-  zoomRef.current = zoom
+  // Where the document sits: screen = (x, y) + scale * layout. Moving it never re-lays out the pages.
+  const cam = useRef({ x: 0, y: 0, s: 1 })
+  const anim = useRef({ x: new Animated.Value(0), y: new Animated.Value(0), s: new Animated.Value(1) }).current
+  const box = useRef<ViewInstance>(null)
+  const view = useRef({ left: 0, top: 0, w: 0, h: 0 })
+  const tops = useRef<{ top: number; height: number }[]>([])
+  const total = useRef(0)
+  const frame = useRef(0)
+  const [hud, setHud] = useState({ page: 0, percent: 100 })
 
   // Page 1 appears as soon as it is drawn; the rest follow one by one while the person is already reading.
   useEffect(() => {
     let alive = true
+    // Drawn pages are copies of a private document, so they are deleted when the viewer closes.
+    const drawn: string[] = []
+    const discard = (file: string) => {
+      try {
+        new File(file).delete()
+      } catch {
+        // Already gone.
+      }
+    }
     void (async () => {
       try {
         if (!uri) throw new Error('missing file')
         for (let index = 0; alive; index++) {
           let page: PageImage
           try {
-            page = await PdfThumbnail.generate(uri, index, { quality: 92, maxWidth: PAGE_PX })
+            page = await PdfThumbnail.generate(uri, index, { quality: 92, maxWidth: PAGE_PX, maxHeight: PAGE_MAX_HEIGHT })
           } catch (e) {
             const code = (e as { code?: string } | null)?.code
             if (index > 0 && code === PdfThumbnailErrorCodes.INVALID_PAGE) break
             throw e
           }
-          if (!alive) return
+          if (!alive) return discard(page.uri)
+          drawn.push(page.uri)
           setPages((cur) => [...(cur ?? []), page])
         }
       } catch {
@@ -61,6 +73,7 @@ export default function PdfViewer() {
     })()
     return () => {
       alive = false
+      drawn.forEach(discard)
     }
   }, [uri])
 
@@ -80,65 +93,121 @@ export default function PdfViewer() {
     }
   }
 
-  // Zoom keeps the middle of the screen where it is: the scroll position is rescaled to match.
-  const commitZoom = (next: number) => {
-    const from = zoomRef.current
-    const to = clampZoom(next)
-    if (to === from) return
-    const k = to / from
+  // Moves the document, keeping it inside the screen. The labels re-render only when their value changes.
+  const move = useCallback((x: number, y: number, s: number) => {
     const { w, h } = view.current
-    const x = Math.max(0, (offset.current.x + w / 2) * k - w / 2)
-    const y = Math.max(0, (offset.current.y + h / 2) * k - h / 2)
-    setZoom(to)
-    setTimeout(() => {
-      hScroll.current?.scrollTo({ x, animated: false })
-      list.current?.scrollToOffset({ offset: y, animated: false })
-    }, 0)
-  }
-  const commitRef = useRef(commitZoom)
-  commitRef.current = commitZoom
+    const tall = total.current * s
+    const next = {
+      s,
+      x: Math.min(0, Math.max(w - w * s, x)),
+      y: tall <= h ? (h - tall) / 2 : Math.min(0, Math.max(h - tall, y)),
+    }
+    cam.current = next
+    anim.x.setValue(next.x)
+    anim.y.setValue(next.y)
+    anim.s.setValue(next.s)
+    const middle = (h / 2 - next.y) / s
+    let page = tops.current.findIndex((t) => middle < t.top + t.height + space.md)
+    if (page < 0) page = Math.max(0, tops.current.length - 1)
+    const percent = Math.round(s * 100)
+    setHud((cur) => (cur.page === page && cur.percent === percent ? cur : { page, percent }))
+  }, [anim])
 
-  // Two fingers anywhere on the page zoom it. While the fingers move the picture is only scaled
-  // (cheap); when they lift, the pages are laid out at the new size so they stay sharp.
-  const pinch = useMemo(() => {
-    let startDist = 0
-    let current = 1
-    const dist = (t: readonly { pageX: number; pageY: number }[]) => Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY)
-    const finish = () => {
-      if (startDist === 0) return
-      startDist = 0
-      const next = current
-      current = 1
-      setLive(1)
-      commitRef.current(zoomRef.current * next)
+  const stop = useCallback(() => cancelAnimationFrame(frame.current), [])
+  useEffect(() => stop, [stop])
+
+  // Keeps the document gliding after a quick swipe. Speeds are in points per millisecond.
+  const fling = useCallback((vx: number, vy: number) => {
+    let last = Date.now()
+    const step = () => {
+      const now = Date.now()
+      const dt = Math.min(32, now - last)
+      last = now
+      const { x, y, s } = cam.current
+      move(x + vx * dt, y + vy * dt, s)
+      const slow = Math.pow(0.996, dt)
+      vx *= slow
+      vy *= slow
+      if (Math.hypot(vx, vy) > 0.03) frame.current = requestAnimationFrame(step)
+    }
+    frame.current = requestAnimationFrame(step)
+  }, [move])
+
+  // The zoom buttons keep the middle of the screen where it is.
+  const zoomTo = (target: number) => {
+    stop()
+    const { x, y, s } = cam.current
+    const next = clampZoom(target)
+    const { w, h } = view.current
+    move(w / 2 - ((w / 2 - x) / s) * next, h / 2 - ((h / 2 - y) / s) * next, next)
+  }
+
+  // One finger scrolls, two fingers zoom around the point between them.
+  const gesture = useMemo(() => {
+    let fingers = 0
+    let start = { cx: 0, cy: 0, d: 1, x: 0, y: 0, s: 1 }
+    const read = (t: readonly { pageX: number; pageY: number }[]) => {
+      const a = t[0]
+      const b = t[1] ?? t[0]
+      return {
+        cx: (a.pageX + b.pageX) / 2 - view.current.left,
+        cy: (a.pageY + b.pageY) / 2 - view.current.top,
+        d: Math.max(1, Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY)),
+      }
     }
     return PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponderCapture: (e) => e.nativeEvent.touches.length >= 2,
+      onStartShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (e) => {
-        const t = e.nativeEvent.touches
-        startDist = t.length >= 2 ? Math.max(1, dist(t)) : 0
-        current = 1
+      onPanResponderGrant: () => {
+        stop()
+        fingers = 0
       },
       onPanResponderMove: (e) => {
         const t = e.nativeEvent.touches
-        if (t.length < 2 || startDist === 0) return
-        const target = clampZoom(zoomRef.current * (dist(t) / startDist)) / zoomRef.current
-        current = target
-        setLive(target)
+        if (t.length === 0) return
+        const now = read(t)
+        const count = Math.min(2, t.length)
+        // Adding or lifting a finger starts again from where the page is, so it never jumps.
+        if (count !== fingers) {
+          fingers = count
+          start = { ...now, ...cam.current }
+          return
+        }
+        const s = count === 2 ? clampZoom(start.s * (now.d / start.d)) : start.s
+        move(now.cx - ((start.cx - start.x) / start.s) * s, now.cy - ((start.cy - start.y) / start.s) * s, s)
       },
-      onPanResponderRelease: finish,
-      onPanResponderTerminate: finish,
+      onPanResponderRelease: (_e, g) => {
+        if (fingers === 1) fling(g.vx, g.vy)
+      },
     })
-  }, [])
+  }, [move, stop, fling])
 
-  const onLayout = (e: LayoutChangeEvent) => {
-    view.current = { w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height }
+  const onLayout = () => {
+    box.current?.measureInWindow((left, top, w, h) => {
+      view.current = { left, top, w, h }
+      const { x, y, s } = cam.current
+      move(x, y, s)
+    })
   }
 
-  const pageWidth = (width - space.lg * 2) * zoom
-  const shown = zoom * live
+  const pageWidth = width - space.lg * 2
+  let end = space.sm
+  tops.current = (pages ?? []).map((item) => {
+    const height = (pageWidth * item.height) / item.width + 2
+    const top = end
+    end += height + space.md
+    return { top, height }
+  })
+  total.current = (pages?.length ?? 0) > 0 ? end - space.md + space.sm : 0
+  const count = `${pages?.length ?? 0}${done ? '' : '+'}`
+
+  // Pages that finish drawing later make the document longer, so its position is checked again.
+  useEffect(() => {
+    const { x, y, s } = cam.current
+    move(x, y, s)
+  }, [pages, move])
+
+  const readText = () => router.push({ pathname: '/ocr', params: { uri, name: name ?? 'Document', page: String(hud.page) } })
 
   return (
     <Screen edges={['top', 'bottom']}>
@@ -147,6 +216,9 @@ export default function PdfViewer() {
         onBack={() => router.back()}
         right={
           <View style={styles.actions}>
+            <Pressable onPress={readText} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Read text (OCR)">
+              <Text style={styles.ocr}>OCR</Text>
+            </Pressable>
             <Pressable onPress={() => void print()} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Print">
               <Feather name="printer" size={22} color={colors.ink} />
             </Pressable>
@@ -165,55 +237,35 @@ export default function PdfViewer() {
         </View>
       ) : (
         <>
-          <View style={styles.flex} onLayout={onLayout} {...pinch.panHandlers}>
-            <View style={[styles.flex, { transform: [{ scale: live }] }]}>
-              <ScrollView
-                ref={hScroll}
-                horizontal
-                style={styles.flex}
-                contentContainerStyle={{ width: pageWidth + space.lg * 2 }}
-                nestedScrollEnabled
-                scrollEventThrottle={16}
-                onScroll={(e) => {
-                  offset.current.x = e.nativeEvent.contentOffset.x
-                }}
-              >
-                <FlatList
-                  ref={list}
-                  data={pages}
-                  keyExtractor={(p, i) => `${i}-${p.uri}`}
-                  nestedScrollEnabled
-                  scrollEventThrottle={16}
-                  onScroll={(e) => {
-                    offset.current.y = e.nativeEvent.contentOffset.y
-                  }}
-                  contentContainerStyle={[styles.list, pages.length === 1 && styles.single]}
-                  initialNumToRender={2}
-                  windowSize={5}
-                  renderItem={({ item, index }) => (
-                    <View style={styles.pageWrap} accessibilityLabel={`Page ${index + 1} of ${pages.length}`}>
-                      <Image source={{ uri: item.uri }} style={{ width: pageWidth, aspectRatio: item.width / item.height }} resizeMode="contain" />
-                    </View>
-                  )}
-                />
-              </ScrollView>
-            </View>
+          <View ref={box} style={styles.viewport} onLayout={onLayout} {...gesture.panHandlers}>
+            <Animated.View style={[styles.sheet, { width, height: total.current, transform: [{ translateX: anim.x }, { translateY: anim.y }, { scale: anim.s }] }]}>
+              {pages.map((item, index) => (
+                <View
+                  key={`${index}-${item.uri}`}
+                  style={[styles.pageWrap, { top: tops.current[index].top, width: pageWidth + 2, height: tops.current[index].height }]}
+                  accessibilityLabel={`Page ${index + 1} of ${pages.length}`}
+                >
+                  {/* Only the pages near the one on screen hold their picture, to save memory. */}
+                  {Math.abs(index - hud.page) <= 2 && <Image source={{ uri: item.uri }} style={styles.flex} resizeMode="contain" resizeMethod="scale" fadeDuration={0} />}
+                </View>
+              ))}
+            </Animated.View>
           </View>
           <View style={styles.zoomBar}>
             <Pressable
-              onPress={() => commitZoom(zoom / STEP)}
-              disabled={zoom <= MIN_ZOOM}
-              style={[styles.zoomBtn, zoom <= MIN_ZOOM && styles.off]}
+              onPress={() => zoomTo(cam.current.s / STEP)}
+              disabled={hud.percent <= MIN_ZOOM * 100}
+              style={[styles.zoomBtn, hud.percent <= MIN_ZOOM * 100 && styles.off]}
               accessibilityRole="button"
               accessibilityLabel="Zoom out"
             >
               <Feather name="zoom-out" size={22} color={colors.ink} />
             </Pressable>
-            <Text style={styles.zoomText}>{`${pages.length}${done ? '' : '+'} ${pages.length === 1 && done ? 'page' : 'pages'}  ·  ${Math.round(shown * 100)}%`}</Text>
+            <Text style={styles.zoomText}>{`Page ${hud.page + 1} of ${count}  ·  ${hud.percent}%`}</Text>
             <Pressable
-              onPress={() => commitZoom(zoom * STEP)}
-              disabled={zoom >= MAX_ZOOM}
-              style={[styles.zoomBtn, zoom >= MAX_ZOOM && styles.off]}
+              onPress={() => zoomTo(cam.current.s * STEP)}
+              disabled={hud.percent >= MAX_ZOOM * 100}
+              style={[styles.zoomBtn, hud.percent >= MAX_ZOOM * 100 && styles.off]}
               accessibilityRole="button"
               accessibilityLabel="Zoom in"
             >
@@ -232,10 +284,10 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   loading: { color: colors.inkSoft },
   actions: { flexDirection: 'row' },
   iconBtn: { width: hit, height: hit, alignItems: 'center', justifyContent: 'center' },
-  list: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.md },
-  // A lone page is centred vertically; taller (zoomed) pages still scroll normally.
-  single: { flexGrow: 1, justifyContent: 'center' },
-  pageWrap: { backgroundColor: colors.surface, overflow: 'hidden', borderWidth: 1, borderColor: colors.line },
+  viewport: { flex: 1, overflow: 'hidden' },
+  sheet: { position: 'absolute', left: 0, top: 0, transformOrigin: 'top left' },
+  pageWrap: { position: 'absolute', left: space.lg - 1, backgroundColor: colors.surface, overflow: 'hidden', borderWidth: 1, borderColor: colors.line },
+  ocr: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.ink },
   zoomBar: {
     flexDirection: 'row',
     alignItems: 'center',

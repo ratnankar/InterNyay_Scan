@@ -136,12 +136,13 @@ export async function importFromPdf(sessionId: string, max: number): Promise<Edi
   })
   if (picked.canceled || picked.assets.length === 0) return []
   const asset = picked.assets[0]
-  const thumbs = await PdfThumbnail.generateAllPages(asset.uri, { quality: 95 })
+  const thumbs = await PdfThumbnail.generateAllPages(asset.uri, { quality: 95, maxWidth: WORKING_EDGE, maxHeight: WORKING_EDGE })
   const pages: EditPage[] = []
   for (const thumb of thumbs.slice(0, max)) {
     pages.push(await normalize(thumb.uri, sessionId, false))
-    removeScannerTemp(thumb.uri)
   }
+  // Pages past the limit were drawn too, so every drawn page is removed.
+  thumbs.forEach((thumb) => removeScannerTemp(thumb.uri))
   removeScannerTemp(asset.uri)
   return pages
 }

@@ -4,7 +4,7 @@
 export type JpegPage = { bytes: Uint8Array; width: number; height: number }
 
 // Page width in points (A4 width). The height follows each picture's own proportions.
-export const PDF_PAGE_WIDTH = 595
+const PDF_PAGE_WIDTH = 595
 
 // Number of colour channels of a JPEG (1 = grey, 3 = RGB, 4 = CMYK), read from its frame header.
 export function jpegComponents(bytes: Uint8Array): number {

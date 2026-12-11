@@ -1,0 +1,38 @@
+diff --git a/node_modules/react-native-pdf-thumbnail/android/src/main/java/org/songsterq/pdfthumbnail/PdfThumbnailModule.kt b/node_modules/react-native-pdf-thumbnail/android/src/main/java/org/songsterq/pdfthumbnail/PdfThumbnailModule.kt
+index 9bd3c1b..7e7ebde 100644
+--- a/node_modules/react-native-pdf-thumbnail/android/src/main/java/org/songsterq/pdfthumbnail/PdfThumbnailModule.kt
++++ b/node_modules/react-native-pdf-thumbnail/android/src/main/java/org/songsterq/pdfthumbnail/PdfThumbnailModule.kt
+@@ -158,9 +158,12 @@ class PdfThumbnailModule(reactContext: ReactApplicationContext) :
+         if (pageWidth <= 0 || pageHeight <= 0) {
+           throw ThumbnailException("INVALID_FILE", "File $filePath, page $page has invalid dimensions")
+         }
+-        var scale = 1.0
+-        if (maxWidth > 0) scale = min(scale, maxWidth / pageWidth)
+-        if (maxHeight > 0) scale = min(scale, maxHeight / pageHeight)
++        // Fit the page to the requested size, enlarging if needed (a PDF point is not a screen pixel).
++        var scale = min(
++          if (maxWidth > 0) maxWidth / pageWidth else Double.MAX_VALUE,
++          if (maxHeight > 0) maxHeight / pageHeight else Double.MAX_VALUE
++        )
++        if (scale == Double.MAX_VALUE) scale = 1.0
+         // Same positive rounding as Math.round in JS and floor(x + 0.5) on iOS.
+         val width = maxOf(1, floor(pageWidth * scale + 0.5).toInt())
+         val height = maxOf(1, floor(pageHeight * scale + 0.5).toInt())
+diff --git a/node_modules/react-native-pdf-thumbnail/ios/PdfThumbnail.mm b/node_modules/react-native-pdf-thumbnail/ios/PdfThumbnail.mm
+index 5a73416..f47ac68 100644
+--- a/node_modules/react-native-pdf-thumbnail/ios/PdfThumbnail.mm
++++ b/node_modules/react-native-pdf-thumbnail/ios/PdfThumbnail.mm
+@@ -120,9 +120,11 @@
+         @"File %@, page %ld has invalid dimensions", filePath, (long)page], nil);
+     return nil;
+   }
++  // Fit the page to the requested size, enlarging if needed (a PDF point is not a screen pixel).
+   double scale = 1;
+-  if (maxWidth > 0) scale = std::min(scale, maxWidth / pageWidth);
+-  if (maxHeight > 0) scale = std::min(scale, maxHeight / pageHeight);
++  if (maxWidth > 0 && maxHeight > 0) scale = std::min(maxWidth / pageWidth, maxHeight / pageHeight);
++  else if (maxWidth > 0) scale = maxWidth / pageWidth;
++  else if (maxHeight > 0) scale = maxHeight / pageHeight;
+   // Exactly the JS Math.round rule for positive dimensions, computed once.
+   double width = std::max(1.0, std::floor(pageWidth * scale + 0.5));
+   double height = std::max(1.0, std::floor(pageHeight * scale + 0.5));

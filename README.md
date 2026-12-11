@@ -27,7 +27,7 @@ EAS builds: `eas build --profile development --platform all`.
 - `src/imaging/` Skia pipeline: perspective crop, filters, shadow removal, brightness and contrast, rotation, edge detection
 - `src/ocr/` ML Kit recognition (Latin and Devanagari) and paragraph structuring; `app/ocr.tsx` is the read-only text viewer
 - `src/pipeline/` import (camera, gallery, PDF) and page preparation
-- `src/pdf/` local PDF export: `pdfWriter.ts` stores each page JPEG untouched in the PDF (no print engine), so the PDF is exactly as sharp as the rendered page; `app/pdf.tsx` is the Android viewer
+- `src/pdf/` local PDF export: `pdfWriter.ts` stores each page JPEG untouched in the PDF (no print engine), so the PDF is exactly as sharp as the rendered page; `app/pdf.tsx` is the phone viewer
 - `src/upload/` local queue (SQLite), multipart upload with progress, retry, cleanup
 - `tests/` unit tests for geometry, edge detection and text structuring (`npm test`)
 
@@ -44,7 +44,7 @@ The edit screen has a scrolling tool row and a bottom bar.
 - Resize places all pages on A3, A4, A5, US letter or US legal paper (portrait or landscape) with white margins, or keeps the scan size (Auto fit). On the paper, pinch with two fingers to make the photo bigger or smaller and drag with one finger to move it (or use the Photo slider; Reset puts it back). The paper itself never changes shape with your fingers.
 - Keep scanning opens the camera directly. Share builds a PDF and opens the share sheet. Save PDF goes to the Save to InterNyay screen; the arrow offers save to phone, share and preview.
 
-Strokes and text are stored per page in normalized coordinates (`src/imaging/marks.ts`) and drawn after crop, rotation and brightness/contrast, so they survive rotation but are cleared when a page is re-cropped. The web build shows a notice instead of the editors. Downloaded documents are kept in the cache (one folder per document) so opening, sharing and reading the same document again is instant; the Android viewer pinch-zooms with two fingers (or the zoom buttons), shows page 1 as soon as it is drawn and loads the rest while you read. Saved documents can be previewed and saved on the web: the PDF is fetched with your sign-in and shown in the browser's own viewer (`app/pdf.web.tsx`).
+Strokes and text are stored per page in normalized coordinates (`src/imaging/marks.ts`) and drawn after crop, rotation and brightness/contrast, so they survive rotation but are cleared when a page is re-cropped. The web build shows a notice instead of the editors. Downloaded documents are kept in the cache (one folder per document) so opening, sharing and reading the same document again is instant; the phone viewer scrolls with one finger, pinch-zooms with two (or the zoom buttons), shows the page number, has an OCR button that reads from the page on screen, shows page 1 as soon as it is drawn and loads the rest while you read. Saved documents can be previewed and saved on the web: the PDF is fetched with your sign-in and shown in the browser's own viewer (`app/pdf.web.tsx`).
 
 ## Camera
 
@@ -80,4 +80,4 @@ Profile > Appearance offers System, Light and Dark. System follows the phone's d
 
 ## PDF quality
 
-Presets live in `src/constants.ts` (`QUALITY`): High 3200 px / JPEG 92, Balanced 2400 px / 85, Small 1700 px / 72, measured on the longest edge. Imported photos are kept up to `WORKING_EDGE` (3200 px) so High has real detail to work with. The Android viewer draws pages at 2800 px wide (`PAGE_PX` in `app/pdf.tsx`) so zoom stays sharp.
+Presets live in `src/constants.ts` (`QUALITY`): High 3200 px / JPEG 92, Balanced 2400 px / 85, Small 1700 px / 72, measured on the longest edge. Imported photos are kept up to `WORKING_EDGE` (3200 px) so High has real detail to work with. The phone viewer draws pages up to 2400 px wide (`PAGE_PX` in `app/pdf.tsx`). `react-native-pdf-thumbnail` cannot enlarge a page on its own, so `patches/` changes that; `npm install` applies the patch, and a new native build is needed after changing it.

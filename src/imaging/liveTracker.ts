@@ -1,7 +1,7 @@
 import type { Quad } from './geometry'
 import { quadShift } from './live'
 
-export type TrackerResult = {
+type TrackerResult = {
   aim: Quad | null
   jump: boolean
   clear: boolean
