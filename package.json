@@ -46,6 +46,7 @@
     "react-native": "^0.88.1",
     "react-native-fast-opencv": "^1.0.1",
     "react-native-fast-tflite": "^3.0.1",
+    "react-native-gesture-handler": "~3.5.1",
     "react-native-nitro-image": "^0.15.2",
     "react-native-nitro-modules": "^0.37.2",
     "react-native-pdf-thumbnail": "2.0.0",

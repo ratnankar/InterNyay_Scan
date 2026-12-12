@@ -1,5 +1,6 @@
 import { Feather } from '@expo/vector-icons'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
+import { PressScale } from '@/components/PressScale'
 import { type Theme, shadow, useStyles, useTheme } from '@/theme'
 import { tap } from '@/utils/haptics'
 
@@ -46,17 +47,16 @@ export function Seal({
     )
   }
   return (
-    <Pressable
+    <PressScale
       onPress={() => {
         tap()
         onPress()
       }}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ pressed }) => pressed && styles.pressed}
     >
       {mark}
-    </Pressable>
+    </PressScale>
   )
 }
 
@@ -67,5 +67,4 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   ring: { borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   ringDark: { borderColor: 'rgba(255,255,255,0.35)', backgroundColor: colors.goldBtn },
   ringLight: { borderColor: colors.white, backgroundColor: colors.goldBtn },
-  pressed: { opacity: 0.85, transform: [{ scale: 0.97 }] },
 })

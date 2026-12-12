@@ -1,8 +1,11 @@
 import { Feather } from '@expo/vector-icons'
 import Slider from '@react-native-community/slider'
 import { router, useLocalSearchParams } from 'expo-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Image, type LayoutChangeEvent, PanResponder, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
+import { useEffect, useMemo, useState } from 'react'
+import { ActivityIndicator, type LayoutChangeEvent, Pressable, ScrollView, StyleSheet, Switch, Text, type TextStyle, View } from 'react-native'
+import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures } from 'react-native-gesture-handler'
+import Animated, { type SharedValue, useAnimatedReaction, useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 import { Button, Header, Screen } from '@/components/ui'
 import { orientedSize } from '@/imaging/marks'
 import { MAX_PHOTO_SCALE, MIN_PHOTO_SCALE, PAGE_SIZES, clampPhoto, isCustom, pageSizeRatio, type PageSizeId, type PhotoPlace } from '@/imaging/pageSizes'
@@ -11,6 +14,27 @@ import type { EditPage } from '@/pipeline/types'
 import { useDraft } from '@/store/draft'
 import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
 import { tap } from '@/utils/haptics'
+
+function clampScale(v: number) {
+  'worklet'
+  return Math.min(MAX_PHOTO_SCALE, Math.max(MIN_PHOTO_SCALE, Number.isFinite(v) ? v : 1))
+}
+
+function clampOffset(v: number) {
+  'worklet'
+  return Math.min(0.5, Math.max(-0.5, Number.isFinite(v) ? v : 0))
+}
+
+function ScaleLabel({ scale, initial, style }: { scale: SharedValue<number>; initial: number; style: TextStyle }) {
+  const [percent, setPercent] = useState(Math.round(initial * 100))
+  useAnimatedReaction(
+    () => Math.round(scale.get() * 100),
+    (now, before) => {
+      if (now !== before) scheduleOnRN(setPercent, now)
+    },
+  )
+  return <Text style={style}>{`Photo ${percent}%`}</Text>
+}
 
 export default function Resize() {
   const { colors, type } = useTheme()
@@ -23,46 +47,58 @@ export default function Resize() {
   const [photo, setPhoto] = useState<PhotoPlace>(clampPhoto(page?.photoScale ?? 1, page?.photoX ?? 0, page?.photoY ?? 0))
   const [applyAll, setApplyAll] = useState(false)
   const [box, setBox] = useState({ w: 0, h: 0 })
-  const latest = useRef({ photo, sheetW: 1, sheetH: 1 })
+  const scale = useSharedValue(photo.scale)
+  const offsetX = useSharedValue(photo.x)
+  const offsetY = useSharedValue(photo.y)
+  const sheetWidth = useSharedValue(1)
+  const sheetHeight = useSharedValue(1)
+  const fromX = useSharedValue(0)
+  const fromY = useSharedValue(0)
+  const fromScale = useSharedValue(1)
 
-  // One finger moves the photo, two fingers pinch it bigger or smaller.
-  const stage = useMemo(() => {
-    let pinchFrom = 0
-    let pinchScale = 1
-    let moveFrom = { dx: 0, dy: 0, x: 0, y: 0 }
-    const spread = (t: readonly { pageX: number; pageY: number }[]) => Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY)
-    const rebase = (dx: number, dy: number) => {
-      moveFrom = { dx, dy, x: latest.current.photo.x, y: latest.current.photo.y }
-    }
-    return PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => {
-        pinchFrom = 0
-        rebase(0, 0)
-      },
-      onPanResponderMove: (e, g) => {
-        const t = e.nativeEvent.touches
-        const now = latest.current
-        if (t.length >= 2) {
-          const d = Math.max(1, spread(t))
-          if (pinchFrom === 0) {
-            pinchFrom = d
-            pinchScale = now.photo.scale
-          }
-          setPhoto(clampPhoto(pinchScale * (d / pinchFrom), now.photo.x, now.photo.y))
-          rebase(g.dx, g.dy)
-          return
-        }
-        if (pinchFrom !== 0) {
-          pinchFrom = 0
-          rebase(g.dx, g.dy)
-        }
-        setPhoto(clampPhoto(now.photo.scale, moveFrom.x + (g.dx - moveFrom.dx) / now.sheetW, moveFrom.y + (g.dy - moveFrom.dy) / now.sheetH))
-      },
-    })
-  }, [])
+  useEffect(() => {
+    scale.set(photo.scale)
+    offsetX.set(photo.x)
+    offsetY.set(photo.y)
+  }, [photo, scale, offsetX, offsetY])
+
+  const pan = usePanGesture({
+    onActivate: () => {
+      'worklet'
+      fromX.set(offsetX.get())
+      fromY.set(offsetY.get())
+    },
+    onUpdate: (e) => {
+      'worklet'
+      offsetX.set(clampOffset(fromX.get() + e.translationX / sheetWidth.get()))
+      offsetY.set(clampOffset(fromY.get() + e.translationY / sheetHeight.get()))
+    },
+    onDeactivate: () => {
+      'worklet'
+      scheduleOnRN(setPhoto, { scale: scale.get(), x: offsetX.get(), y: offsetY.get() })
+    },
+  })
+
+  const pinch = usePinchGesture({
+    onActivate: () => {
+      'worklet'
+      fromScale.set(scale.get())
+    },
+    onUpdate: (e) => {
+      'worklet'
+      scale.set(clampScale(fromScale.get() * e.scale))
+    },
+    onDeactivate: () => {
+      'worklet'
+      scheduleOnRN(setPhoto, { scale: scale.get(), x: offsetX.get(), y: offsetY.get() })
+    },
+  })
+
+  const stage = useSimultaneousGestures(pan, pinch)
+
+  const photoStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: offsetX.get() * sheetWidth.get() }, { translateY: offsetY.get() * sheetHeight.get() }, { scale: scale.get() }],
+  }))
 
   // The picture shown here is the page as it comes out of the editor, drawn to fit the paper.
   const plain: EditPage | undefined = useMemo(
@@ -83,7 +119,6 @@ export default function Resize() {
   const maxH = Math.max(0, box.h - space.xl * 2)
   const sheetW = Math.min(maxW, maxH * ratio)
   const sheetH = sheetW / ratio
-  latest.current = { photo, sheetW: Math.max(1, sheetW), sheetH: Math.max(1, sheetH) }
 
   const reset = () => {
     tap()
@@ -99,24 +134,23 @@ export default function Resize() {
 
   const onLayout = (e: LayoutChangeEvent) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })
 
+  const onSheetLayout = (e: LayoutChangeEvent) => {
+    sheetWidth.set(Math.max(1, e.nativeEvent.layout.width))
+    sheetHeight.set(Math.max(1, e.nativeEvent.layout.height))
+  }
+
   return (
     <Screen edges={['top', 'bottom']}>
       <Header title="Resize pages" onBack={() => router.back()} right={<Button label="Apply" onPress={apply} style={styles.apply} />} />
-      <View style={styles.stage} onLayout={onLayout} {...stage.panHandlers}>
-        <View style={[styles.sheet, { width: sheetW, height: sheetH }]}>
-          {preview.uri ? (
-            <Image
-              source={{ uri: preview.uri }}
-              style={[styles.image, { transform: [{ translateX: photo.x * sheetW }, { translateY: photo.y * sheetH }, { scale: photo.scale }] }]}
-              resizeMode="contain"
-            />
-          ) : (
-            <ActivityIndicator color={colors.bar} />
-          )}
+      <GestureDetector gesture={stage}>
+        <View style={styles.stage} onLayout={onLayout}>
+          <View style={[styles.sheet, { width: sheetW, height: sheetH }]} onLayout={onSheetLayout}>
+            {preview.uri ? <Animated.Image source={{ uri: preview.uri }} style={[styles.image, photoStyle]} resizeMode="contain" /> : <ActivityIndicator color={colors.bar} />}
+          </View>
         </View>
-      </View>
+      </GestureDetector>
       <View style={styles.sizeRow}>
-        <Text style={styles.sizeName}>{`Photo ${Math.round(photo.scale * 100)}%`}</Text>
+        <ScaleLabel scale={scale} initial={photo.scale} style={styles.sizeName} />
         <Slider
           style={styles.slider}
           minimumValue={MIN_PHOTO_SCALE}

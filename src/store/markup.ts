@@ -14,10 +14,14 @@ type Entry = { id: string; before: Marks; after: Marks }
 
 type MarkupState = {
   name: string
+  // Who the pages belong to. The pictures of a PDF open in the viewer are the viewer's own, so they are not deleted here.
+  owner: string | null
   pages: EditPage[]
   history: Entry[]
   future: Entry[]
   start: (name: string, shots: Shot[]) => void
+  // The PDF viewer hands over the pages it has already drawn, so marking up needs no loading. Pages that arrive later are added.
+  ensure: (owner: string, name: string, shots: Shot[]) => void
   updatePage: (id: string, patch: Partial<EditPage>) => void
   // A change drawn on a page: kept for Undo.
   commit: (id: string, next: Marks) => void
@@ -30,7 +34,26 @@ type MarkupState = {
 
 const HISTORY_LIMIT = 100
 
-function drop(pages: EditPage[]) {
+function blank(s: Shot): EditPage {
+  return {
+    id: newId(),
+    sourceUri: s.uri,
+    width: s.width,
+    height: s.height,
+    quad: null,
+    rotation: 0,
+    filter: 'original',
+    brightness: 0,
+    contrast: 0,
+    pageSize: 'auto',
+    strokes: [],
+    texts: [],
+    rev: 0,
+  }
+}
+
+function drop(pages: EditPage[], owned: boolean) {
+  if (!owned) return
   for (const p of pages) {
     forgetImage(p.sourceUri)
     try {
@@ -48,31 +71,22 @@ function apply(pages: EditPage[], id: string, marks: Marks): EditPage[] {
 
 export const useMarkup = create<MarkupState>((set, get) => ({
   name: '',
+  owner: null,
   pages: [],
   history: [],
   future: [],
   start: (name, shots) => {
-    drop(get().pages)
-    set({
-      history: [],
-      future: [],
-      name,
-      pages: shots.map((s) => ({
-        id: newId(),
-        sourceUri: s.uri,
-        width: s.width,
-        height: s.height,
-        quad: null,
-        rotation: 0,
-        filter: 'original',
-        brightness: 0,
-        contrast: 0,
-        pageSize: 'auto',
-        strokes: [],
-        texts: [],
-        rev: 0,
-      })),
-    })
+    drop(get().pages, get().owner === null)
+    set({ history: [], future: [], name, owner: null, pages: shots.map(blank) })
+  },
+  ensure: (owner, name, shots) => {
+    const cur = get()
+    if (cur.owner !== owner) {
+      drop(cur.pages, cur.owner === null)
+      set({ history: [], future: [], name, owner, pages: shots.map(blank) })
+      return
+    }
+    if (shots.length > cur.pages.length) set({ pages: [...cur.pages, ...shots.slice(cur.pages.length).map(blank)] })
   },
   updatePage: (id, patch) => set((s) => ({ pages: s.pages.map((p) => (p.id === id ? { ...p, ...patch, rev: p.rev + 1 } : p)) })),
   commit: (id, next) =>
@@ -101,7 +115,7 @@ export const useMarkup = create<MarkupState>((set, get) => ({
       return { pages: apply(s.pages, entry.id, entry.after), history: [...s.history, entry], future: s.future.slice(0, -1) }
     }),
   reset: () => {
-    drop(get().pages)
-    set({ name: '', pages: [], history: [], future: [] })
+    drop(get().pages, get().owner === null)
+    set({ name: '', owner: null, pages: [], history: [], future: [] })
   },
 }))

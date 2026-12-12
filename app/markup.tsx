@@ -1,22 +1,20 @@
 import { userMessage } from '@/utils/errors'
 import { Feather } from '@expo/vector-icons'
-import { Directory, File, Paths } from 'expo-file-system'
 import { router, useLocalSearchParams } from 'expo-router'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, BackHandler, FlatList, PanResponder, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Alert, BackHandler, FlatList, PanResponder, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View, type ViewInstance, useWindowDimensions } from 'react-native'
 import { MarkupTray, type ToolId } from '@/components/MarkupTray'
 import { Canvas, StrokeEl, liveStyle } from '@/components/StrokeEl'
 import { SwapImage } from '@/components/SwapImage'
-import { Banner, Button, Header, Screen } from '@/components/ui'
+import { Banner, Header, Screen } from '@/components/ui'
 import { clamp01, isDrawn, orientedSize, shapePaths, shortEdge, simplifyPoints, strokeNear, type ShapeId, type Stroke, type StrokeKind } from '@/imaging/marks'
-import { renderToFile } from '@/imaging/render'
 import { usePreview } from '@/imaging/usePreview'
 import { markupShots, openDocument, pickOcrFile } from '@/ocr/fileSource'
-import { buildLocalPdf, sharePdf } from '@/pdf/localPdf'
+import { saveMarkedCopy } from '@/pdf/saveMarked'
 import type { EditPage } from '@/pipeline/types'
 import { useMarkup } from '@/store/markup'
 import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
-import { success, tap } from '@/utils/haptics'
+import { tap } from '@/utils/haptics'
 
 // Markup on any document in the app: a saved InterNyay document, the PDF open in the viewer, or a PDF
 // or photo from the phone. The pages are private pictures drawn from the file; the file itself, and
@@ -40,6 +38,7 @@ const TOOLSET: ToolId[] = ['pen', 'pencil', 'highlight', 'fountain', 'eraser', '
 const ERASE_REACH = 14
 const ERASE_MARK = 'rgba(255,59,48,0.55)'
 const EDIT_RING = '#5E9BF5'
+const MAX_ZOOM = 4
 
 type Brush = { kind: StrokeKind; color: string; width: number }
 type Pen = { tool: ToolId; shape: ShapeId; brush: Brush }
@@ -49,24 +48,23 @@ type CardProps = {
   index: number
   total: number
   width: number
-  editing: boolean
-  // Pages are being scrolled, not drawn on.
-  hand: boolean
   pen: Pen
-  onEdit: () => void
+  // Sharpness of the picture; grows as the document is zoomed in.
+  edge: number
   onCommit: (id: string, strokes: Stroke[]) => void
-  onScrollBy: (dy: number) => void
+  // Two fingers on a page: pinch to zoom, drag to move. (d = distance between them; x, y = their midpoint on screen.)
+  onPinch: (phase: 'start' | 'move', d: number, x: number, y: number) => void
 }
 
-// One page of the document. Looking at it, it is a picture. Editing, the same picture takes the pen:
-// one finger draws, two fingers scroll the document.
-const PageCard = memo(function PageCard({ page, index, total, width, editing, hand, pen, onEdit, onCommit, onScrollBy }: CardProps) {
+// One page of the document, always ready to draw on: one finger draws, two fingers zoom and move the
+// document (and one finger scrolls from anywhere outside the pages).
+const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, onCommit, onPinch }: CardProps) {
   const styles = useStyles(makeStyles)
   const { colors } = useTheme()
   const size = orientedSize(page)
   const height = Math.round((width * size.height) / size.width)
   const short = shortEdge(width, height)
-  const preview = usePreview(page, 1100, 60, 'markup-list')
+  const preview = usePreview(page, edge, 60, 'markup-list')
   const marks = page.strokes.length + page.texts.length
 
   const [live, setLive] = useState<number[]>([])
@@ -81,8 +79,8 @@ const PageCard = memo(function PageCard({ page, index, total, width, editing, ha
     setPending((p) => (p.some((x) => x.n <= shownRev) ? p.filter((x) => x.n > shownRev) : p))
   }, [shownRev])
 
-  const state = useRef({ page, pen, width, height, content: size, editing, hand, onCommit, onScrollBy })
-  state.current = { page, pen, width, height, content: size, editing, hand, onCommit, onScrollBy }
+  const state = useRef({ page, pen, width, height, content: size, onCommit, onPinch })
+  state.current = { page, pen, width, height, content: size, onCommit, onPinch }
   const addPending = useRef((n: number, added: Stroke[]) => setPending((p) => [...p, ...added.map((stroke) => ({ n, stroke }))]))
 
   const responder = useMemo(() => {
@@ -93,9 +91,8 @@ const PageCard = memo(function PageCard({ page, index, total, width, editing, ha
     let last = { x: 0, y: 0 }
     let erased = new Set<number>()
     let scrolling = false
-    let lastMid = 0
 
-    const canDraw = () => state.current.editing && !state.current.hand
+    const canDraw = () => true
     const toNorm = (dx: number, dy: number) => {
       const { width: w, height: h } = state.current
       return { x: clamp01((origin.x + dx) / w), y: clamp01((origin.y + dy) / h) }
@@ -128,7 +125,7 @@ const PageCard = memo(function PageCard({ page, index, total, width, editing, ha
       setErasing([])
       setTouch(null)
     }
-    const mid = (t: readonly { pageY: number }[]) => (t[0].pageY + t[1].pageY) / 2
+    const pair = (t: readonly { pageX: number; pageY: number }[]) => ({ d: Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY), x: (t[0].pageX + t[1].pageX) / 2, y: (t[0].pageY + t[1].pageY) / 2 })
 
     return PanResponder.create({
       onStartShouldSetPanResponder: canDraw,
@@ -141,7 +138,8 @@ const PageCard = memo(function PageCard({ page, index, total, width, editing, ha
         erased = new Set()
         if (touches.length >= 2) {
           scrolling = true
-          lastMid = mid(touches)
+          const m = pair(touches)
+          state.current.onPinch('start', m.d, m.x, m.y)
           return
         }
         const t = touches[0] ?? e.nativeEvent
@@ -164,12 +162,12 @@ const PageCard = memo(function PageCard({ page, index, total, width, editing, ha
           if (!scrolling) {
             scrolling = true
             clear()
-            lastMid = mid(touches)
+            const m = pair(touches)
+            state.current.onPinch('start', m.d, m.x, m.y)
             return
           }
-          const m = mid(touches)
-          state.current.onScrollBy(m - lastMid)
-          lastMid = m
+          const m = pair(touches)
+          state.current.onPinch('move', m.d, m.x, m.y)
           return
         }
         if (scrolling) return
@@ -220,12 +218,11 @@ const PageCard = memo(function PageCard({ page, index, total, width, editing, ha
   const inkSize = (s: Stroke) => Math.max(1, s.width * short)
   const overlay = pending.filter((p) => p.n > shownRev && page.strokes.includes(p.stroke))
   const liveStroke: Stroke | null = live.length >= 2 ? { kind: pen.brush.kind, color: pen.brush.color, width: pen.brush.width, points: live } : null
-  const eraserRing = editing && !hand && pen.tool === 'eraser' && touch !== null
-  const active = editing && !hand
+  const eraserRing = pen.tool === 'eraser' && touch !== null
 
   return (
     <View style={styles.card}>
-      <View {...(active ? responder.panHandlers : {})} style={[styles.sheet, { width, height }, editing && styles.sheetEditing]}>
+      <View {...responder.panHandlers} style={[styles.sheet, { width, height }, styles.sheetEditing]}>
         <SwapImage uri={preview.uri} tag={preview.rev} onShown={(t) => setShownRev(t ?? -1)} />
         <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
           {overlay.map((o, i) => (
@@ -241,36 +238,7 @@ const PageCard = memo(function PageCard({ page, index, total, width, editing, ha
         {preview.busy && !preview.uri ? <ActivityIndicator color={colors.bar} style={StyleSheet.absoluteFill} /> : null}
       </View>
       <View style={styles.cardFoot}>
-        <Text style={styles.pageNo}>{`Page ${index + 1} of ${total}`}</Text>
-        {editing ? (
-          <Pressable
-            onPress={() => {
-              tap()
-              router.push({ pathname: '/annotate', params: { id: page.id, mode: 'markup', src: 'markup' } })
-            }}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={`Zoom in or add text on page ${index + 1}`}
-            style={styles.badge}
-          >
-            <Feather name="maximize-2" size={13} color={colors.inkSoft} />
-            <Text style={styles.badgeText}>Zoom or add text</Text>
-          </Pressable>
-        ) : (
-          <Pressable
-            onPress={() => {
-              tap()
-              onEdit()
-            }}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={`Mark up page ${index + 1} of ${total}`}
-            style={[styles.badge, marks > 0 && styles.badgeOn]}
-          >
-            <Feather name="edit-3" size={13} color={marks > 0 ? colors.white : colors.inkSoft} />
-            <Text style={[styles.badgeText, marks > 0 && styles.badgeTextOn]}>{marks > 0 ? 'Marked' : 'Tap to mark up'}</Text>
-          </Pressable>
-        )}
+        <Text style={styles.pageNo}>{marks > 0 ? `Page ${index + 1} of ${total}  ·  Marked` : `Page ${index + 1} of ${total}`}</Text>
       </View>
     </View>
   )
@@ -280,19 +248,17 @@ export default function MarkupDocument() {
   const { colors, type } = useTheme()
   const styles = useStyles(makeStyles)
   const { width } = useWindowDimensions()
-  const { docId, name: docName, uri: viewUri, pick } = useLocalSearchParams<{ docId?: string; name?: string; uri?: string; pick?: string }>()
+  const { docId, name: docName, uri: viewUri, pick, photo } = useLocalSearchParams<{ docId?: string; name?: string; uri?: string; pick?: string; photo?: string }>()
   const pages = useMarkup((s) => s.pages)
   const name = useMarkup((s) => s.name)
   const [load, setLoad] = useState<Load>({ status: 'loading', message: 'Opening the file' })
   const [saving, setSaving] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
-  // Editing: the pencil makes the pages themselves take the pen, with the tools in a drawer below.
+  // The pages are always ready to draw on, with the tools in a drawer below.
   const canUndo = useMarkup((s) => s.history.length > 0)
   const canRedo = useMarkup((s) => s.future.length > 0)
-  const [editing, setEditing] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(true)
-  const [hand, setHand] = useState(false)
   const [tool, setTool] = useState<ToolId>('pen')
   const [shape, setShape] = useState<ShapeId>('rect')
   const [options, setOptions] = useState(false)
@@ -300,7 +266,16 @@ export default function MarkupDocument() {
   const [hlColor, setHlColor] = useState('#FFCC00')
   const [widths, setWidths] = useState<Record<WidthKey, number>>({ pen: 0.004, pencil: 0.005, fountain: 0.009, highlight: 0.035, shape: 0.004 })
   const listRef = useRef<FlatList<EditPage>>(null)
+  const sideRef = useRef<ScrollViewInstance>(null)
+  const frame = useRef<ViewInstance>(null)
   const offset = useRef(0)
+  const offsetX = useRef(0)
+  const area = useRef({ left: 0, top: 0, w: width })
+  const [areaW, setAreaW] = useState(width)
+  const [zoom, setZoom] = useState(1)
+  const zoomRef = useRef(1)
+  const goal = useRef<{ x: number; y: number } | null>(null)
+  const grip = useRef({ z0: 1, x0: 0, y0: 0, d0: 1, mx0: 0, my0: 0 })
 
   useEffect(() => {
     let cancelled = false
@@ -314,6 +289,7 @@ export default function MarkupDocument() {
           uri = await openDocument({ id: docId, name: label })
         } else if (viewUri) {
           uri = viewUri
+          isPdf = photo !== '1'
         } else {
           const chosen = await pickOcrFile()
           if (!chosen) {
@@ -337,7 +313,7 @@ export default function MarkupDocument() {
     return () => {
       cancelled = true
     }
-  }, [docId, viewUri, pick, docName, attempt])
+  }, [docId, viewUri, pick, photo, docName, attempt])
 
   // The marked pages are only a working copy; they go when this screen closes.
   useEffect(() => () => useMarkup.getState().reset(), [])
@@ -357,12 +333,9 @@ export default function MarkupDocument() {
 
   const leaveRef = useRef(leave)
   leaveRef.current = leave
-  const editingRef = useRef(editing)
-  editingRef.current = editing
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (editingRef.current) setEditing(false)
-      else leaveRef.current()
+      leaveRef.current()
       return true
     })
     return () => sub.remove()
@@ -382,43 +355,54 @@ export default function MarkupDocument() {
     [tool, shape, hlColor, inkColor, widths, widthKey],
   )
 
-  const startEditing = () => {
-    tap()
-    setEditing(true)
-    setHand(false)
-    setDrawerOpen(true)
-  }
-  const stopEditing = () => {
-    setEditing(false)
-    setOptions(false)
-  }
   const onCommit = useRef((id: string, strokes: Stroke[]) => {
     const page = useMarkup.getState().pages.find((p) => p.id === id)
     if (page) useMarkup.getState().commit(id, { strokes, texts: page.texts })
   }).current
-  // Two fingers on a page move the document, so drawing never fights with scrolling.
-  const onScrollBy = useRef((dy: number) => {
-    offset.current = Math.max(0, offset.current - dy)
-    listRef.current?.scrollToOffset({ offset: offset.current, animated: false })
+  const moveTo = () => {
+    const g = goal.current
+    if (!g) return
+    sideRef.current?.scrollTo({ x: g.x, animated: false })
+    listRef.current?.scrollToOffset({ offset: g.y, animated: false })
+  }
+  const moveToRef = useRef(moveTo)
+  moveToRef.current = moveTo
+  // Pinching on a page zooms the whole document around the fingers; moving the fingers moves it. The spot
+  // under the fingers when they first touched stays under them.
+  const onPinch = useRef((phase: 'start' | 'move', d: number, px: number, py: number) => {
+    const a = area.current
+    const mx = px - a.left
+    const my = py - a.top
+    if (phase === 'start') {
+      grip.current = { z0: zoomRef.current, x0: offsetX.current, y0: offset.current, d0: Math.max(1, d), mx0: mx, my0: my }
+      return
+    }
+    const g = grip.current
+    const z = Math.min(MAX_ZOOM, Math.max(1, Math.round(g.z0 * (d / g.d0) * 50) / 50))
+    const cx = (g.x0 + g.mx0) / g.z0
+    const cy = (g.y0 + g.my0) / g.z0
+    goal.current = { x: Math.min(a.w * (z - 1), Math.max(0, cx * z - mx)), y: Math.max(0, cy * z - my) }
+    if (z !== zoomRef.current) {
+      zoomRef.current = z
+      setZoom(z)
+    } else moveToRef.current()
   }).current
+  // The larger pages are laid out on the next frame, so the move waits for them.
+  useEffect(() => {
+    const id = requestAnimationFrame(() => moveToRef.current())
+    return () => cancelAnimationFrame(id)
+  }, [zoom])
+  const fit = () => {
+    goal.current = { x: 0, y: offset.current / zoomRef.current }
+    zoomRef.current = 1
+    setZoom(1)
+  }
 
-  // Draws every page with its marks into a new PDF. The original document is never written to.
+  // Saves a copy on the phone; the original document is never written to.
   const saveCopy = async () => {
     setSaving(true)
     try {
-      const dir = new Directory(Paths.cache, 'markup-export')
-      if (dir.exists) dir.delete()
-      dir.create({ intermediates: true })
-      const files: { uri: string; width: number; height: number }[] = []
-      const current = useMarkup.getState().pages
-      for (let i = 0; i < current.length; i++) {
-        const p = current[i]
-        files.push(await renderToFile(p, Math.max(p.width, p.height), 90, new File(dir, `page-${i + 1}.jpg`)))
-      }
-      const pdf = await buildLocalPdf(files, `${useMarkup.getState().name || 'Document'} (marked)`)
-      dir.delete()
-      success()
-      await sharePdf(pdf, pdf.name)
+      await saveMarkedCopy(useMarkup.getState().pages, useMarkup.getState().name)
     } catch (e) {
       Alert.alert('Could not save a copy', userMessage(e, 'Please try again.'))
     } finally {
@@ -426,61 +410,12 @@ export default function MarkupDocument() {
     }
   }
 
-  const cardWidth = width - space.lg * 2
+  const cardWidth = areaW * zoom - space.lg * 2
+  const edge = zoom < 1.5 ? 1100 : zoom < 2.5 ? 1800 : 2600
 
   return (
-    <Screen edges={editing ? ['top'] : ['top', 'bottom']}>
-      <Header
-        title={name.length > 0 ? name : 'Markup'}
-        leftTitle
-        onBack={leave}
-        right={
-          load.status === 'ready' ? (
-            <View style={styles.headerActions}>
-              {editing ? (
-                <>
-                  <Pressable
-                    onPress={() => {
-                      tap()
-                      useMarkup.getState().undo()
-                    }}
-                    disabled={!canUndo}
-                    hitSlop={4}
-                    accessibilityRole="button"
-                    accessibilityLabel="Undo"
-                    style={styles.iconBtn}
-                  >
-                    <Feather name="corner-up-left" size={20} color={canUndo ? colors.ink : colors.inkFaint} />
-                  </Pressable>
-                  <Pressable
-                    onPress={() => {
-                      tap()
-                      useMarkup.getState().redo()
-                    }}
-                    disabled={!canRedo}
-                    hitSlop={4}
-                    accessibilityRole="button"
-                    accessibilityLabel="Redo"
-                    style={styles.iconBtn}
-                  >
-                    <Feather name="corner-up-right" size={20} color={canRedo ? colors.ink : colors.inkFaint} />
-                  </Pressable>
-                </>
-              ) : null}
-              <Pressable
-                onPress={() => (editing ? stopEditing() : startEditing())}
-                hitSlop={4}
-                accessibilityRole="button"
-                accessibilityLabel={editing ? 'Stop editing' : 'Edit the document'}
-                accessibilityState={{ selected: editing }}
-                style={[styles.iconBtn, editing && styles.iconOn]}
-              >
-                <Feather name="edit-3" size={20} color={editing ? colors.white : colors.ink} />
-              </Pressable>
-            </View>
-          ) : undefined
-        }
-      />
+    <Screen edges={['top']}>
+      <Header title={name.length > 0 ? name : 'Markup'} leftTitle onBack={leave} />
       {load.status === 'loading' ? (
         <View style={styles.center}>
           <ActivityIndicator color={colors.bar} size="large" />
@@ -494,110 +429,123 @@ export default function MarkupDocument() {
       ) : null}
       {load.status === 'ready' ? (
         <>
-          <FlatList
-            ref={listRef}
-            data={pages}
-            extraData={{ editing, hand, pen }}
-            keyExtractor={(p) => p.id}
-            contentContainerStyle={styles.list}
-            initialNumToRender={2}
-            maxToRenderPerBatch={2}
-            windowSize={5}
-            removeClippedSubviews
-            scrollEventThrottle={16}
-            onScroll={(e) => {
-              offset.current = e.nativeEvent.contentOffset.y
+          <View
+            ref={frame}
+            style={styles.flex}
+            onLayout={(e) => {
+              const w = e.nativeEvent.layout.width
+              area.current.w = w
+              setAreaW(w)
+              frame.current?.measureInWindow((left, top) => {
+                area.current.left = left
+                area.current.top = top
+              })
             }}
-            // While drawing, the page is not scrolled by one finger. Two fingers on a page, or the Scroll button, move it.
-            scrollEnabled={!editing || hand}
-            renderItem={({ item, index }) => (
-              <PageCard
-                page={item}
-                index={index}
-                total={pages.length}
-                width={cardWidth}
-                editing={editing}
-                hand={hand}
-                pen={pen}
-                onEdit={startEditing}
-                onCommit={onCommit}
-                onScrollBy={onScrollBy}
-              />
-            )}
-            ListHeaderComponent={
-              <View style={styles.note}>
-                <Feather name={editing ? 'edit-3' : 'shield'} size={16} color={colors.inkSoft} />
-                <Text style={[type.small, styles.noteText]}>
-                  {editing
-                    ? hand
-                      ? 'Scroll is on: drag to move through the pages. Pick a tool to draw again.'
-                      : 'Draw on any page with one finger. Use two fingers to scroll.'
-                    : 'Tap the pencil to draw on the pages. Your marks stay on this phone; the document in InterNyay is not changed.'}
-                </Text>
-              </View>
-            }
-          />
-          {editing ? (
-            <MarkupTray
-              title="Markup"
-              drawer
-              open={drawerOpen}
-              onToggleOpen={() => {
-                setDrawerOpen((o) => !o)
-                setOptions(false)
+          >
+            <ScrollView
+              ref={sideRef}
+              horizontal
+              scrollEnabled={zoom > 1}
+              bounces={false}
+              showsHorizontalScrollIndicator={false}
+              scrollEventThrottle={16}
+              onScroll={(e) => {
+                offsetX.current = e.nativeEvent.contentOffset.x
               }}
-              onDone={stopEditing}
-              leftAction={
+              contentContainerStyle={{ width: areaW * zoom }}
+            >
+              <FlatList
+                ref={listRef}
+                data={pages}
+                extraData={pen}
+                style={{ width: areaW * zoom }}
+                keyExtractor={(p) => p.id}
+                contentContainerStyle={styles.list}
+                initialNumToRender={2}
+                maxToRenderPerBatch={2}
+                windowSize={5}
+                removeClippedSubviews
+                scrollEventThrottle={16}
+                onScroll={(e) => {
+                  offset.current = e.nativeEvent.contentOffset.y
+                }}
+                renderItem={({ item, index }) => (
+                  <PageCard page={item} index={index} total={pages.length} width={cardWidth} pen={pen} edge={edge} onCommit={onCommit} onPinch={onPinch} />
+                )}
+                ListHeaderComponent={
+                  <View style={styles.note}>
+                    <Feather name="edit-3" size={16} color={colors.inkSoft} />
+                    <Text style={[type.small, styles.noteText]}>Draw on any page with one finger. Pinch with two fingers to zoom and move. Your marks stay on this phone; the document in InterNyay is not changed.</Text>
+                  </View>
+                }
+              />
+            </ScrollView>
+            {zoom > 1.01 ? (
+              <Pressable onPress={fit} style={styles.zoomPill} accessibilityRole="button" accessibilityLabel="Show whole page width">
+                <Feather name="minimize" size={14} color="#FFFFFF" />
+                <Text style={styles.zoomPillText}>{`${zoom.toFixed(1)}×  Fit`}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          <MarkupTray
+            title="Markup"
+            drawer
+            open={drawerOpen}
+            onToggleOpen={() => {
+              setDrawerOpen((o) => !o)
+              setOptions(false)
+            }}
+            doneLabel={saving ? 'Saving…' : 'Save'}
+            doneIcon="download"
+            doneDisabled={marked === 0 || saving}
+            onDone={() => void saveCopy()}
+            leftAction={
+              <View style={styles.undoRow}>
                 <Pressable
                   onPress={() => {
                     tap()
-                    setHand((h) => !h)
-                    setOptions(false)
+                    useMarkup.getState().undo()
                   }}
-                  hitSlop={8}
+                  disabled={!canUndo}
+                  hitSlop={6}
                   accessibilityRole="button"
-                  accessibilityLabel="Scroll the pages"
-                  accessibilityState={{ selected: hand }}
-                  style={[styles.scrollBtn, hand && styles.scrollBtnOn]}
+                  accessibilityLabel="Undo"
+                  style={styles.iconBtn}
                 >
-                  <Feather name="move" size={15} color="#FFFFFF" />
-                  <Text style={styles.scrollText}>Scroll</Text>
+                  <Feather name="corner-up-left" size={20} color={canUndo ? '#FFFFFF' : 'rgba(255,255,255,0.28)'} />
                 </Pressable>
-              }
-              toolset={TOOLSET}
-              muted={hand}
-              tool={tool}
-              onTool={(next) => {
-                setTool(next)
-                setHand(false)
-                setOptions(false)
-              }}
-              color={tool === 'highlight' ? hlColor : inkColor}
-              inks={{ pen: inkColor, pencil: inkColor, fountain: inkColor, shape: inkColor, highlight: hlColor }}
-              onColor={tool === 'highlight' ? setHlColor : setInkColor}
-              width={widths[widthKey]}
-              widthRange={RANGES[widthKey]}
-              onWidth={(v) => setWidths((w) => ({ ...w, [widthKey]: v }))}
-              shape={shape}
-              onShape={setShape}
-              options={options}
-              onToggleOptions={() => {
-                setHand(false)
-                setOptions((o) => !o)
-              }}
-            />
-          ) : (
-            <View style={styles.actions}>
-              <Button
-                label={saving ? 'Saving…' : marked > 0 ? `Save a copy (${marked} page${marked === 1 ? '' : 's'} marked)` : 'Mark up a page to save a copy'}
-                icon="share-2"
-                onPress={() => void saveCopy()}
-                disabled={marked === 0 || saving}
-                loading={saving}
-                style={styles.flex}
-              />
-            </View>
-          )}
+                <Pressable
+                  onPress={() => {
+                    tap()
+                    useMarkup.getState().redo()
+                  }}
+                  disabled={!canRedo}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Redo"
+                  style={styles.iconBtn}
+                >
+                  <Feather name="corner-up-right" size={20} color={canRedo ? '#FFFFFF' : 'rgba(255,255,255,0.28)'} />
+                </Pressable>
+              </View>
+            }
+            toolset={TOOLSET}
+            tool={tool}
+            onTool={(next) => {
+              setTool(next)
+              setOptions(false)
+            }}
+            color={tool === 'highlight' ? hlColor : inkColor}
+            inks={{ pen: inkColor, pencil: inkColor, fountain: inkColor, shape: inkColor, highlight: hlColor }}
+            onColor={tool === 'highlight' ? setHlColor : setInkColor}
+            width={widths[widthKey]}
+            widthRange={RANGES[widthKey]}
+            onWidth={(v) => setWidths((w) => ({ ...w, [widthKey]: v }))}
+            shape={shape}
+            onShape={setShape}
+            options={options}
+            onToggleOptions={() => setOptions((o) => !o)}
+          />
         </>
       ) : null}
     </Screen>
@@ -616,16 +564,11 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   cardFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   pageNo: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.inkSoft },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: colors.barTint },
-  badgeOn: { backgroundColor: colors.bar },
   badgeText: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.inkSoft },
-  badgeTextOn: { color: colors.white },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  iconBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  iconOn: { backgroundColor: colors.bar },
+  zoomPill: { position: 'absolute', top: space.sm, left: space.md, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, paddingVertical: space.xs + 2, borderRadius: radius.pill, backgroundColor: 'rgba(0,0,0,0.62)' },
+  zoomPillText: { fontFamily: fonts.sansMedium, fontSize: 13, color: '#FFFFFF' },
+  undoRow: { minWidth: 72, flexDirection: 'row', alignItems: 'center', gap: 2 },
+  iconBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   sheetEditing: { borderColor: EDIT_RING, borderWidth: 2 },
   ring: { position: 'absolute', width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: 'rgba(0,0,0,0.6)', backgroundColor: 'rgba(255,255,255,0.35)' },
-  scrollBtn: { minWidth: 72, height: 30, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,0.12)' },
-  scrollBtnOn: { backgroundColor: '#5E9BF5' },
-  scrollText: { fontFamily: fonts.sansMedium, fontSize: 13, color: '#FFFFFF' },
-  actions: { flexDirection: 'row', paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.sm, borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.surface },
 })

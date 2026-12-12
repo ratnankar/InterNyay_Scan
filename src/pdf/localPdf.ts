@@ -2,6 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system'
 import { router } from 'expo-router'
 import * as Sharing from 'expo-sharing'
 import { Platform } from 'react-native'
+import { kvGet, kvSet } from '@/db'
 import { safeFileName } from '@/utils/format'
 import { buildJpegPdf, type JpegPage } from './pdfWriter'
 
@@ -47,4 +48,64 @@ export async function previewPdf(file: File): Promise<void> {
 export function clearExports() {
   const dir = new Directory(Paths.cache, 'exports')
   if (dir.exists) dir.delete()
+}
+
+// ---- saving ----
+
+const SAVE_DIR_KEY = 'saveDir'
+
+export type Saved = { how: 'folder'; where: string; name: string } | { how: 'shared' } | { how: 'cancelled' }
+
+async function savedFolder(): Promise<Directory | null> {
+  try {
+    const uri = await kvGet(SAVE_DIR_KEY)
+    if (!uri) return null
+    const dir = new Directory(uri)
+    return dir.exists ? dir : null
+  } catch {
+    return null
+  }
+}
+
+async function chooseFolder(): Promise<Directory | null> {
+  try {
+    const dir = await Directory.pickDirectoryAsync()
+    void kvSet(SAVE_DIR_KEY, dir.uri)
+    return dir
+  } catch {
+    return null
+  }
+}
+
+// Writes the PDF into a folder on the phone and says where it went. Android asks for the folder once and
+// remembers it ("Change folder" in the confirmation asks again); there is no permission to grant, the person
+// picks the folder. iPhone has no such folder, so its share sheet ("Save to Files") is used.
+export async function savePdfToPhone(file: File, forgetFolder = false): Promise<Saved> {
+  if (Platform.OS !== 'android') {
+    await sharePdf(file, file.name)
+    return { how: 'shared' }
+  }
+  if (forgetFolder) void kvSet(SAVE_DIR_KEY, '')
+  let dir = forgetFolder ? null : await savedFolder()
+  if (!dir) dir = await chooseFolder()
+  if (!dir) return { how: 'cancelled' }
+  const bytes = await file.bytes()
+  const write = (target: Directory) => {
+    const stem = file.name.replace(/\.pdf$/i, '')
+    // A name that is already taken gets a number, so an earlier copy is never overwritten.
+    const taken = new Set(target.list().map((entry) => entry.name.toLowerCase()))
+    let name = `${stem}.pdf`
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${stem} (${n}).pdf`
+    const out = target.createFile(name, 'application/pdf')
+    out.write(bytes)
+    return { how: 'folder' as const, where: target.name, name }
+  }
+  try {
+    return write(dir)
+  } catch {
+    // The folder may have been removed or its access taken back: choose again once.
+    const again = await chooseFolder()
+    if (!again) return { how: 'cancelled' }
+    return write(again)
+  }
 }

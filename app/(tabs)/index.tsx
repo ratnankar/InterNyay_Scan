@@ -1,12 +1,15 @@
 import { Feather } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { useState } from 'react'
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { pickOcrFile } from '@/ocr/fileSource'
+import { userMessage } from '@/utils/errors'
 import { useRecentScans } from '@/api/queries'
 import { useNameLookups } from '@/api/lookups'
 import type { Doc } from '@/api/types'
 import { DocActions } from '@/components/DocActions'
 import { DocRow } from '@/components/DocRow'
+import { PressScale } from '@/components/PressScale'
 import { Card, EmptyState, Screen, SectionTitle, SkeletonRows } from '@/components/ui'
 import { startScan } from '@/pipeline/useScanFlow'
 import { useSession } from '@/store/session'
@@ -21,6 +24,19 @@ const STEPS = [
   { title: 'File it', body: 'Choose the client or case and upload. It becomes searchable.' },
 ]
 
+// Pick a PDF or photo from the phone. A PDF opens in the viewer with the Markup tools up; a photo has one page.
+async function markupFromPhone() {
+  try {
+    const file = await pickOcrFile()
+    if (!file) return
+    const name = file.name.replace(/\.[^.]+$/, '')
+    if (file.pdf) router.push({ pathname: '/pdf', params: { uri: file.uri, name, edit: '1' } })
+    else router.push({ pathname: '/markup', params: { uri: file.uri, name, photo: '1' } })
+  } catch (e) {
+    Alert.alert('Could not open the file', userMessage(e, 'Please try again.'))
+  }
+}
+
 function today(): string {
   try {
     return new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -33,14 +49,14 @@ function ImportTile({ icon, label, hint, onPress }: { icon: 'image' | 'file' | '
   const { colors } = useTheme()
   const styles = useStyles(makeStyles)
   return (
-    <Pressable
+    <PressScale
       onPress={() => {
         tap()
         onPress()
       }}
       accessibilityRole="button"
       accessibilityLabel={`${label}. ${hint}`}
-      style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]}
+      style={styles.tile}
     >
       <View style={styles.tileIcon}>
         <Feather name={icon} size={20} color={colors.goldBtn} />
@@ -51,7 +67,7 @@ function ImportTile({ icon, label, hint, onPress }: { icon: 'image' | 'file' | '
           {hint}
         </Text>
       </View>
-    </Pressable>
+    </PressScale>
   )
 }
 
@@ -79,11 +95,11 @@ export default function Home() {
         <Text style={[type.small, styles.sub]}>{user?.advocateName ? `Associate of ${user.advocateName}` : today()}</Text>
 
         {waiting.length > 0 ? (
-          <Pressable
+          <PressScale
             onPress={() => router.navigate('/scans')}
             accessibilityRole="button"
             accessibilityLabel={`${waiting.length} scans waiting to upload. Open My Scans`}
-            style={({ pressed }) => [styles.banner, pressed && styles.pressed]}
+            style={styles.banner}
           >
             <Feather name="upload-cloud" size={22} color={colors.ochre} />
             <View style={styles.flex}>
@@ -91,25 +107,25 @@ export default function Home() {
               <Text style={type.small}>Tap to check status or retry.</Text>
             </View>
             <Feather name="chevron-right" size={20} color={colors.ochre} />
-          </Pressable>
+          </PressScale>
         ) : null}
 
         <View style={styles.hero}>
           <Feather name="file-text" size={150} color="rgba(255,255,255,0.07)" style={styles.watermark} />
           <Text style={styles.heroTitle}>Scan a document</Text>
           <Text style={styles.heroBody}>Court papers, affidavits and ID proofs, filed straight to the right client or case.</Text>
-          <Pressable
+          <PressScale
             onPress={() => {
               tap()
               void startScan()
             }}
             accessibilityRole="button"
             accessibilityLabel="Scan with camera"
-            style={({ pressed }) => [styles.cta, pressed && styles.tilePressed]}
+            style={styles.cta}
           >
             <Feather name="camera" size={22} color={colors.onGold} />
             <Text style={styles.ctaText}>Scan with camera</Text>
-          </Pressable>
+          </PressScale>
           <View style={styles.tileRow}>
             <ImportTile icon="image" label="Photos" hint="From gallery" onPress={() => void startScan('gallery')} />
             <ImportTile icon="file" label="PDF" hint="From files" onPress={() => void startScan('pdf')} />
@@ -118,6 +134,25 @@ export default function Home() {
             <ImportTile icon="type" label="Read text" hint="Pull text from a PDF or photo (OCR)" onPress={() => router.push({ pathname: '/ocr', params: { pick: '1' } })} />
           </View>
         </View>
+
+        <PressScale
+          onPress={() => {
+            tap()
+            void markupFromPhone()
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Markup. Draw on any PDF or photo from this phone"
+          style={styles.markupRow}
+        >
+          <View style={styles.markupIcon}>
+            <Feather name="edit-3" size={20} color={colors.goldDeep} />
+          </View>
+          <View style={styles.flex}>
+            <Text style={styles.markupTitle}>Markup</Text>
+            <Text style={type.small}>Draw, highlight and annotate any PDF or photo</Text>
+          </View>
+          <Feather name="chevron-right" size={20} color={colors.inkFaint} />
+        </PressScale>
 
         <SectionTitle title="Recent scans" action={scans.length > 0 ? 'See all' : undefined} onAction={() => router.navigate('/scans')} />
         {recent.isLoading ? (
@@ -160,7 +195,6 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   greeting: { fontFamily: fonts.serif, fontSize: 26, lineHeight: 32, color: colors.ink },
   sub: { marginTop: 2, marginBottom: space.lg },
   flex: { flex: 1 },
-  pressed: { opacity: 0.8 },
   hero: { backgroundColor: colors.hero, borderRadius: radius.lg, padding: space.lg, gap: space.md, overflow: 'hidden', marginBottom: space.sm },
   watermark: { position: 'absolute', right: -18, top: -14 },
   heroTitle: { fontFamily: fonts.serifBold, fontSize: 24, lineHeight: 30, color: colors.white },
@@ -169,10 +203,12 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   ctaText: { fontFamily: fonts.sansSemi, fontSize: 16, color: colors.onGold },
   tileRow: { flexDirection: 'row', gap: space.md },
   tile: { flex: 1, minHeight: 56, borderRadius: radius.md, backgroundColor: colors.onBarTint, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md },
-  tilePressed: { opacity: 0.8, transform: [{ scale: 0.98 }] },
   tileIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(201,168,76,0.22)', alignItems: 'center', justifyContent: 'center' },
   tileLabel: { fontFamily: fonts.sansSemi, fontSize: 14, color: colors.white },
   tileHint: { fontFamily: fonts.sans, fontSize: 12, color: colors.onBar },
+  markupRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, marginTop: space.sm, marginBottom: space.lg, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
+  markupIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.goldSoft, alignItems: 'center', justifyContent: 'center' },
+  markupTitle: { fontFamily: fonts.sansSemi, fontSize: 15, color: colors.ink },
   steps: { gap: space.lg },
   step: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start' },
   stepNo: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.goldSoft, alignItems: 'center', justifyContent: 'center', marginTop: 1 },

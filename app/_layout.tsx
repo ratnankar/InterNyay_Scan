@@ -7,6 +7,9 @@ import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
 import { useEffect } from 'react'
+import { StyleSheet } from 'react-native'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
+import { useReducedMotion } from 'react-native-reanimated'
 import { queryClient } from '@/api/queryClient'
 import { clearPreviewMemo } from '@/imaging/usePreview'
 import { useDraft } from '@/store/draft'
@@ -28,6 +31,7 @@ export default function RootLayout() {
   const status = useSession((s) => s.status)
   const settingsLoaded = useSettings((s) => s.loaded)
   const { colors, dark } = useTheme()
+  const reduced = useReducedMotion()
 
   useEffect(() => {
     void (async () => {
@@ -61,26 +65,32 @@ export default function RootLayout() {
   if (!fontsLoaded || !settingsLoaded || status === 'loading') return null
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <StatusBar style={dark ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper } }}>
-        <Stack.Protected guard={status === 'signedIn'}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="edit" options={{ gestureEnabled: false }} />
-          <Stack.Screen name="camera" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
-          <Stack.Screen name="crop" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
-          <Stack.Screen name="annotate" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
-          <Stack.Screen name="resize" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
-          <Stack.Screen name="review" options={{ gestureEnabled: false }} />
-          <Stack.Screen name="ocr" />
-          <Stack.Screen name="markup" />
-          <Stack.Screen name="pdf" />
-          <Stack.Screen name="folder" />
-        </Stack.Protected>
-        <Stack.Protected guard={status === 'signedOut'}>
-          <Stack.Screen name="(auth)/login" />
-        </Stack.Protected>
-      </Stack>
-    </QueryClientProvider>
+    <GestureHandlerRootView style={styles.root}>
+      <QueryClientProvider client={queryClient}>
+        <StatusBar style={dark ? 'light' : 'dark'} />
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper }, animation: reduced ? 'fade' : 'default' }}>
+          <Stack.Protected guard={status === 'signedIn'}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="edit" options={{ gestureEnabled: false }} />
+            <Stack.Screen name="camera" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
+            <Stack.Screen name="crop" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
+            <Stack.Screen name="annotate" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
+            <Stack.Screen name="resize" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
+            <Stack.Screen name="review" options={{ gestureEnabled: false }} />
+            <Stack.Screen name="ocr" />
+            <Stack.Screen name="markup" />
+            <Stack.Screen name="pdf" />
+            <Stack.Screen name="folder" />
+          </Stack.Protected>
+          <Stack.Protected guard={status === 'signedOut'}>
+            <Stack.Screen name="(auth)/login" />
+          </Stack.Protected>
+        </Stack>
+      </QueryClientProvider>
+    </GestureHandlerRootView>
   )
 }
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+})

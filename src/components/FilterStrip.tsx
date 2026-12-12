@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
+import { Image, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
+import { PressScale } from '@/components/PressScale'
 import { FILTERS, type FilterId } from '@/imaging/filters'
 import { renderPage } from '@/imaging/render'
 import type { EditPage } from '@/pipeline/types'
@@ -86,13 +87,13 @@ export function FilterStrip({
         {FILTERS.map((f) => {
           const on = page.filter === f.id
           return (
-            <Pressable
+            <PressScale
               key={f.id}
               onPress={() => onPick(f.id)}
               accessibilityRole="button"
               accessibilityLabel={f.label}
               accessibilityState={{ selected: on }}
-              style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+              style={styles.item}
             >
               <View style={[styles.thumb, on && styles.thumbOn]}>
                 {thumbs[f.id] ? <Image source={{ uri: thumbs[f.id] }} style={styles.thumbImage} resizeMode="cover" /> : null}
@@ -100,7 +101,7 @@ export function FilterStrip({
               <Text style={[styles.label, on && styles.labelOn]} numberOfLines={1}>
                 {f.label}
               </Text>
-            </Pressable>
+            </PressScale>
           )
         })}
       </ScrollView>
@@ -117,7 +118,6 @@ const makeStyles = ({ colors }: Theme) =>
     scroll: { flexGrow: 0, flexShrink: 0 },
     row: { gap: space.md, paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm },
     item: { width: 72, alignItems: 'center', gap: 6 },
-    pressed: { opacity: 0.7 },
     thumb: { width: 72, height: 92, borderRadius: radius.sm, backgroundColor: colors.stage, borderWidth: 2, borderColor: 'transparent', overflow: 'hidden' },
     thumbOn: { borderColor: colors.gold },
     thumbImage: { width: '100%', height: '100%' },

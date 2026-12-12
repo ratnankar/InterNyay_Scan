@@ -7,6 +7,10 @@ export const tap = () => {
   if (on) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
 }
 
+export const select = () => {
+  if (on) void Haptics.selectionAsync().catch(() => undefined)
+}
+
 export const success = () => {
   if (on) void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined)
 }

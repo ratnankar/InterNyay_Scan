@@ -2,7 +2,7 @@ import { Feather } from '@expo/vector-icons'
 import Slider from '@react-native-community/slider'
 import { Canvas, Circle, DashPathEffect, Group, LinearGradient, Path, RoundedRect, SweepGradient, vec } from '@shopify/react-native-skia'
 import { type ComponentProps, type ReactNode, memo } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { MARKUP_COLORS, type ShapeId } from '@/imaging/marks'
 import { fonts } from '@/theme'
@@ -29,10 +29,9 @@ export const TRAY = {
   screen: '#0B0B0C',
 }
 
-// The tools are drawn on a 60 x 118 board and shown at this fraction of that size.
-const S = 0.52
-const W = Math.round(60 * S)
-const H = Math.round(118 * S)
+// The tools are drawn on a 60 x 118 board and scaled to fit the row (see `fit`).
+const BOARD_W = 60
+const BOARD_H = 118
 const BODY = ['#5B6066', '#7A7F86', '#4A4E54']
 const SILVER = ['#F4F5F6', '#A4AAB0']
 
@@ -52,10 +51,11 @@ function Silver({ path }: { path: string }) {
   )
 }
 
-function ToolArt({ tool, color }: { tool: ToolId; color: string }) {
+function ToolArt({ tool, color, w }: { tool: ToolId; color: string; w: number }) {
+  const k = w / BOARD_W
   return (
-    <Canvas style={{ width: W, height: H }} pointerEvents="none">
-      <Group transform={[{ scale: S }]}>
+    <Canvas style={{ width: w, height: Math.round(BOARD_H * k) }} pointerEvents="none">
+      <Group transform={[{ scale: k }]}>
       {tool === 'pen' ? (
         <>
           <Silver path="M30 4 L37 36 L23 36 Z" />
@@ -123,9 +123,9 @@ function ToolArt({ tool, color }: { tool: ToolId; color: string }) {
 const DOT = 34
 const RING = ['#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#00C7BE', '#007AFF', '#AF52DE', '#FF2D92', '#FF3B30']
 
-function ColorDot({ color, onPress }: { color: string; onPress: () => void }) {
+function ColorDot({ color, top, onPress }: { color: string; top: number; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Colour and thickness" hitSlop={8} style={styles.dot}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Colour and thickness" hitSlop={8} style={[styles.dot, { marginTop: top }]}>
       <Canvas style={{ width: DOT, height: DOT }} pointerEvents="none">
         <Circle cx={DOT / 2} cy={DOT / 2} r={DOT / 2 - 2} style="stroke" strokeWidth={3}>
           <SweepGradient c={vec(DOT / 2, DOT / 2)} colors={RING} />
@@ -137,7 +137,7 @@ function ColorDot({ color, onPress }: { color: string; onPress: () => void }) {
   )
 }
 
-const Tool = memo(function Tool({ tool, label, selected, color, onPress }: { tool: ToolId; label: string; selected: boolean; color: string; onPress: (t: ToolId) => void }) {
+const Tool = memo(function Tool({ tool, label, selected, color, w, onPress }: { tool: ToolId; label: string; selected: boolean; color: string; w: number; onPress: (t: ToolId) => void }) {
   return (
     <Pressable
       onPress={() => {
@@ -147,9 +147,9 @@ const Tool = memo(function Tool({ tool, label, selected, color, onPress }: { too
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected }}
-      style={[styles.tool, { marginTop: selected ? 0 : 10 }]}
+      style={{ width: w, marginTop: selected ? 0 : Math.round(w * 0.2) }}
     >
-      <ToolArt tool={tool} color={color} />
+      <ToolArt tool={tool} color={color} w={w} />
     </Pressable>
   )
 })
@@ -198,15 +198,25 @@ type Props = {
   toolset?: ToolId[]
   // The tools are shown faded, e.g. while the page is being scrolled instead of drawn on.
   muted?: boolean
+  doneLabel?: string
+  doneIcon?: ComponentProps<typeof Feather>['name']
+  doneDisabled?: boolean
 }
 
-export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF3B30', inks, onColor, width = 0, widthRange = [0, 1], onWidth, shape, onShape, options, onToggleOptions, children, drawer, open = true, onToggleOpen, leftAction, toolset, muted }: Props) {
+export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF3B30', inks, onColor, width = 0, widthRange = [0, 1], onWidth, shape, onShape, options, onToggleOptions, children, drawer, open = true, onToggleOpen, leftAction, toolset, muted, doneLabel = 'Done', doneIcon, doneDisabled }: Props) {
   const insets = useSafeAreaInsets()
   const tools = tool !== undefined && onTool !== undefined
   const hasInk = tool !== 'eraser' && tool !== 'lasso'
   const list = toolset ? TOOL_LIST.filter((t) => toolset.includes(t.id)) : TOOL_LIST
   const showShape = !toolset || toolset.includes('shape')
   const showTools = tools && (!drawer || open)
+  // The tools share the row evenly, so they always fit the screen whatever its width.
+  const { width: screenW } = useWindowDimensions()
+  const count = list.length + (showShape ? 1 : 0)
+  const GAP = 6
+  const room = screenW - 12 - 10 - DOT - 6
+  const toolW = Math.max(30, Math.min(54, Math.floor((room - GAP * (count - 1)) / Math.max(1, count))))
+  const stripH = Math.round(toolW * 1.5)
   return (
     <View style={[styles.wrap, { paddingBottom: insets.bottom }]}>
       {drawer ? (
@@ -282,9 +292,9 @@ export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF
       ) : null}
 
       {showTools ? (
-        <View style={[styles.strip, muted && styles.muted]}>
-          <ColorDot color={color} onPress={() => onToggleOptions?.()} />
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tools} style={styles.scroll}>
+        <View style={[styles.strip, { height: stripH }, muted && styles.muted]}>
+          <ColorDot color={color} top={Math.round((stripH - DOT) / 2)} onPress={() => onToggleOptions?.()} />
+          <View style={styles.tools}>
             {list.map((t) => (
               <Tool
                 key={t.id}
@@ -292,19 +302,21 @@ export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF
                 label={t.label}
                 selected={tool === t.id}
                 color={inks?.[t.id] ?? color}
+                w={toolW}
                 onPress={(next) => (next === tool ? onToggleOptions?.() : onTool(next))}
               />
             ))}
-          </ScrollView>
-          {showShape ? (
-            <Tool
-              tool="shape"
-              label="Shapes"
-              selected={tool === 'shape'}
-              color={inks?.shape ?? color}
-              onPress={(next) => (next === tool ? onToggleOptions?.() : onTool(next))}
-            />
-          ) : null}
+            {showShape ? (
+              <Tool
+                tool="shape"
+                label="Shapes"
+                selected={tool === 'shape'}
+                color={inks?.shape ?? color}
+                w={toolW}
+                  onPress={(next) => (next === tool ? onToggleOptions?.() : onTool(next))}
+              />
+            ) : null}
+          </View>
         </View>
       ) : tools ? null : (
         <View style={styles.panel}>{children}</View>
@@ -319,8 +331,11 @@ export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF
         <Text style={styles.title} accessibilityRole="header">
           {title}
         </Text>
-        <Pressable onPress={onDone} hitSlop={12} accessibilityRole="button" accessibilityLabel="Done" style={[styles.side, styles.sideRight]}>
-          <Text style={[styles.action, styles.done]}>Done</Text>
+        <Pressable onPress={onDone} disabled={doneDisabled} hitSlop={12} accessibilityRole="button" accessibilityLabel={doneLabel} accessibilityState={{ disabled: !!doneDisabled }} style={[styles.side, styles.sideRight]}>
+          <View style={styles.doneRow}>
+            {doneIcon ? <Feather name={doneIcon} size={17} color={doneDisabled ? 'rgba(255,255,255,0.28)' : TRAY.blue} /> : null}
+            <Text style={[styles.action, styles.done, doneDisabled && styles.doneOff]}>{doneLabel}</Text>
+          </View>
         </Pressable>
       </View>
     </View>
@@ -331,18 +346,18 @@ const styles = StyleSheet.create({
   wrap: { backgroundColor: TRAY.bg, borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingTop: 6 },
   handleHit: { height: 14, alignItems: 'center', justifyContent: 'center' },
   handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.3)' },
-  strip: { height: H - 6, flexDirection: 'row', alignItems: 'flex-start', overflow: 'hidden', paddingLeft: 12 },
+  strip: { flexDirection: 'row', alignItems: 'flex-start', overflow: 'hidden', paddingLeft: 12, paddingRight: 10 },
   muted: { opacity: 0.4 },
-  dot: { width: DOT, height: DOT, marginTop: 12, marginRight: 4 },
-  scroll: { flex: 1 },
-  tools: { paddingHorizontal: 4, gap: 8 },
-  tool: { width: W },
+  dot: { width: DOT, height: DOT, marginRight: 6 },
+  tools: { flex: 1, flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
   panel: { paddingHorizontal: 16, paddingBottom: 6, gap: 8 },
   bar: { height: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18 },
   side: { minWidth: 72, height: 40, justifyContent: 'center' },
   sideRight: { alignItems: 'flex-end' },
   action: { fontFamily: fonts.sansMedium, fontSize: 16, color: TRAY.blue },
   done: { fontFamily: fonts.sansSemi },
+  doneRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  doneOff: { color: 'rgba(255,255,255,0.28)' },
   title: { flex: 1, textAlign: 'center', fontFamily: fonts.sansSemi, fontSize: 16, color: TRAY.text },
   pop: {
     position: 'absolute',

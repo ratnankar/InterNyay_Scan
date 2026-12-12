@@ -4,7 +4,7 @@ import { router } from 'expo-router'
 import { useState } from 'react'
 import { Alert, StyleSheet, Text, View } from 'react-native'
 import { documentsApi } from '@/api/endpoints'
-import { forgetDocument } from '@/api/files'
+import { downloadDocument, forgetDocument } from '@/api/files'
 import type { Doc } from '@/api/types'
 import { previewDocument, shareDocument } from '@/pdf/documentPdf'
 import { type Theme, space, useStyles, useTheme } from '@/theme'
@@ -47,7 +47,10 @@ export function DocActions({ doc, onClose }: { doc: Doc | null; onClose: () => v
       } else if (id === 'text') {
         router.push({ pathname: '/ocr', params: { docId: doc.id, name: doc.name } })
       } else if (id === 'markup') {
-        router.push({ pathname: '/markup', params: { docId: doc.id, name: doc.name } })
+        // Opens the PDF in the viewer with the Markup tools already up.
+        setBusy(true)
+        const file = await downloadDocument(doc)
+        router.push({ pathname: '/pdf', params: { uri: file.uri, name: doc.name, edit: '1' } })
       } else if (id === 'rename') {
         setName(doc.name)
         setRenaming(true)

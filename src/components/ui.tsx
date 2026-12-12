@@ -1,24 +1,27 @@
 import { Feather } from '@expo/vector-icons'
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from 'react'
+import { useState, type ComponentProps, type ReactNode, type Ref } from 'react'
 import {
-  AccessibilityInfo,
   ActivityIndicator,
-  Animated,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type LayoutChangeEvent,
   type StyleProp,
   type TextInputProps,
   type ViewStyle,
 } from 'react-native'
+import Animated, { useReducedMotion } from 'react-native-reanimated'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { PressScale } from '@/components/PressScale'
 import { type Palette, type Theme, fonts, hit, radius, space, useStyles, useTheme } from '@/theme'
-import { tap } from '@/utils/haptics'
+import { select, tap } from '@/utils/haptics'
 import type { InputInstance } from '@/utils/refs'
 
 type IconName = ComponentProps<typeof Feather>['name']
+
+const SEGMENT_INSET = 3
 
 export function Screen({ children, edges = ['top'], style }: { children: ReactNode; edges?: ('top' | 'bottom')[]; style?: StyleProp<ViewStyle> }) {
   const styles = useStyles(makeStyles)
@@ -48,15 +51,9 @@ export function Header({
     <View style={styles.header}>
       <View style={[styles.headerSide, (leftTitle || !right) && styles.headerNarrow, sideWidth ? { width: sideWidth } : null]}>
         {onBack ? (
-          <Pressable
-            onPress={onBack}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-            style={({ pressed }) => [styles.back, pressed && styles.pressed]}
-          >
+          <PressScale onPress={onBack} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back" style={styles.back}>
             <Feather name="chevron-left" size={26} color={colors.ink} />
-          </Pressable>
+          </PressScale>
         ) : null}
       </View>
       <Text style={[styles.headerTitle, leftTitle && styles.headerTitleLeft]} numberOfLines={1} accessibilityRole="header">
@@ -90,7 +87,7 @@ export function Button({
   const fill = buttonVariants(colors)[variant]
   const ink = buttonText(colors)[variant]
   return (
-    <Pressable
+    <PressScale
       onPress={() => {
         if (variant === 'primary' || variant === 'danger') tap()
         onPress()
@@ -99,7 +96,7 @@ export function Button({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!off, busy: !!loading }}
-      style={({ pressed }) => [styles.button, fill, off && styles.buttonOff, pressed && styles.buttonPressed, style]}
+      style={[styles.button, fill, off && styles.buttonOff, style]}
     >
       {loading ? (
         <ActivityIndicator color={ink} />
@@ -109,7 +106,7 @@ export function Button({
           <Text style={[styles.buttonLabel, { color: ink }]}>{label}</Text>
         </>
       )}
-    </Pressable>
+    </PressScale>
   )
 }
 
@@ -143,10 +140,10 @@ export function Chip({
   const { colors } = useTheme()
   const styles = useStyles(makeStyles)
   return (
-    <Pressable
+    <PressScale
       onPress={onPress}
       hitSlop={{ top: 5, bottom: 5 }}
-      style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.pressed]}
+      style={[styles.chip, active && styles.chipActive]}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: !!active }}
@@ -160,7 +157,7 @@ export function Chip({
           <Feather name="x" size={14} color={colors.goldDeep} />
         </Pressable>
       ) : null}
-    </Pressable>
+    </PressScale>
   )
 }
 
@@ -253,26 +250,8 @@ export function ListLabel({ title, shown, total }: { title: string; shown: numbe
 
 function Skeleton({ style }: { style?: StyleProp<ViewStyle> }) {
   const styles = useStyles(makeStyles)
-  const opacity = useRef(new Animated.Value(0.55)).current
-  useEffect(() => {
-    let loop: Animated.CompositeAnimation | null = null
-    let alive = true
-    void AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
-      if (!alive || reduced) return
-      loop = Animated.loop(
-        Animated.sequence([
-          Animated.timing(opacity, { toValue: 1, duration: 800, useNativeDriver: true }),
-          Animated.timing(opacity, { toValue: 0.55, duration: 800, useNativeDriver: true }),
-        ]),
-      )
-      loop.start()
-    })
-    return () => {
-      alive = false
-      loop?.stop()
-    }
-  }, [opacity])
-  return <Animated.View style={[styles.skeleton, { opacity }, style]} />
+  const reduced = useReducedMotion()
+  return <Animated.View style={[styles.skeleton, !reduced && styles.skeletonPulse, style]} />
 }
 
 export function SkeletonRows({ count = 4 }: { count?: number }) {
@@ -429,19 +408,26 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void
 }) {
   const styles = useStyles(makeStyles)
+  const reduced = useReducedMotion()
+  const [inner, setInner] = useState(0)
+  const index = Math.max(0, options.findIndex((o) => o.id === value))
+  const segment = options.length > 0 ? inner / options.length : 0
   return (
-    <View style={styles.segmented} accessibilityRole="radiogroup">
+    <View style={styles.segmented} accessibilityRole="radiogroup" onLayout={(e: LayoutChangeEvent) => setInner(e.nativeEvent.layout.width - SEGMENT_INSET * 2)}>
+      {segment > 0 ? (
+        <Animated.View pointerEvents="none" style={[styles.segmentPill, !reduced && styles.segmentPillSlide, { width: segment, transform: [{ translateX: index * segment }] }]} />
+      ) : null}
       {options.map((o) => (
         <Pressable
           key={o.id}
           onPress={() => {
-            if (o.id !== value) tap()
+            if (o.id !== value) select()
             onChange(o.id)
           }}
           accessibilityRole="radio"
           accessibilityLabel={o.label}
           accessibilityState={{ checked: value === o.id }}
-          style={[styles.segment, value === o.id && styles.segmentActive]}
+          style={styles.segment}
         >
           <Text style={[styles.segmentLabel, value === o.id && styles.segmentLabelActive]}>{o.label}</Text>
         </Pressable>
@@ -466,12 +452,12 @@ export function Row({
   const { colors, type } = useTheme()
   const styles = useStyles(makeStyles)
   return (
-    <Pressable
+    <PressScale
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
       accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}
-      style={({ pressed }) => [styles.listRow, pressed && styles.pressed]}
+      style={styles.listRow}
     >
       {icon ? (
         <View style={styles.rowIcon}>
@@ -489,7 +475,7 @@ export function Row({
         ) : null}
       </View>
       {right}
-    </Pressable>
+    </PressScale>
   )
 }
 
@@ -514,9 +500,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
     gap: space.sm,
   },
   buttonOff: { opacity: 0.5 },
-  buttonPressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
   buttonLabel: { fontFamily: fonts.sansSemi, fontSize: 15 },
-  pressed: { opacity: 0.75 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -544,6 +528,13 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   emptyAction: { marginTop: space.md, alignSelf: 'center' },
   listLabel: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
   skeleton: { backgroundColor: colors.line, borderRadius: radius.sm },
+  skeletonPulse: {
+    animationName: { from: { opacity: 0.55 }, to: { opacity: 1 } },
+    animationDuration: '800ms',
+    animationIterationCount: 'infinite',
+    animationDirection: 'alternate',
+    animationTimingFunction: 'ease-in-out',
+  },
   skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, marginBottom: space.sm },
   skeletonIcon: { width: 42, height: 42, borderRadius: radius.md },
   skeletonLines: { flex: 1, gap: space.sm },
@@ -585,9 +576,23 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
     paddingHorizontal: space.md,
   },
   searchInput: { flex: 1, fontFamily: fonts.sans, fontSize: 15, color: colors.ink, paddingVertical: 0 },
-  segmented: { flexDirection: 'row', backgroundColor: colors.barTint, borderRadius: radius.md, padding: 3 },
-  segment: { flex: 1, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
-  segmentActive: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.gold },
+  segmented: { flexDirection: 'row', backgroundColor: colors.barTint, borderRadius: radius.md, padding: SEGMENT_INSET },
+  segment: { flex: 1, height: hit, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
+  segmentPill: {
+    position: 'absolute',
+    top: SEGMENT_INSET,
+    bottom: SEGMENT_INSET,
+    left: SEGMENT_INSET,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.gold,
+  },
+  segmentPillSlide: {
+    transitionProperty: 'transform',
+    transitionDuration: '250ms',
+    transitionTimingFunction: 'cubic-bezier(0.77, 0, 0.175, 1)',
+  },
   segmentLabel: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.inkSoft },
   segmentLabelActive: { color: colors.ink, fontFamily: fonts.sansSemi },
   listRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, minHeight: 64 },

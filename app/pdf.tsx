@@ -3,11 +3,23 @@ import { Feather } from '@expo/vector-icons'
 import { router, useLocalSearchParams } from 'expo-router'
 import { File } from 'expo-file-system'
 import * as Print from 'expo-print'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Animated, Image, PanResponder, Pressable, StyleSheet, Text, View, type ViewInstance, useWindowDimensions } from 'react-native'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, Alert, Animated, BackHandler, Image, PanResponder, Pressable, StyleSheet, Text, View, type ViewInstance, useWindowDimensions } from 'react-native'
+import Reanimated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 import PdfThumbnail, { PdfThumbnailErrorCodes } from 'react-native-pdf-thumbnail'
+import { MarkupTray } from '@/components/MarkupTray'
+import { Canvas, StrokeEl, liveStyle } from '@/components/StrokeEl'
+import { SwapImage } from '@/components/SwapImage'
 import { EmptyState, Header, Screen } from '@/components/ui'
+import { UndoRedo, usePen, type Pen } from '@/components/usePen'
+import { clamp01, isDrawn, shapePaths, shortEdge, simplifyPoints, strokeNear, type Stroke } from '@/imaging/marks'
+import { usePreview } from '@/imaging/usePreview'
+import type { EditPage } from '@/pipeline/types'
 import { sharePdf } from '@/pdf/localPdf'
+import { saveMarkedCopy } from '@/pdf/saveMarked'
+import { useMarkup } from '@/store/markup'
+import { tap } from '@/utils/haptics'
 import { type Theme, fonts, hit, space, useStyles, useTheme } from '@/theme'
 
 type PageImage = { uri: string; width: number; height: number }
@@ -15,15 +27,76 @@ type PageImage = { uri: string; width: number; height: number }
 const MIN_ZOOM = 1
 const MAX_ZOOM = 5
 const STEP = 1.5
+const TRAY_EASE = Easing.bezier(0.23, 1, 0.32, 1)
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
 // Pixel limits for a drawn page: sharp when zoomed in, without using too much memory.
 const PAGE_PX = 2400
 const PAGE_MAX_HEIGHT = 3400
+// How close the eraser has to be to a stroke, in screen points.
+const ERASE_REACH = 14
+const ERASE_MARK = 'rgba(255,59,48,0.55)'
+
+// What is being drawn on one page right now, in that page's own points.
+type Ink = { live: number[]; shape: number[][]; erasing: number[]; touch: { x: number; y: number } | null }
+const NO_INK: Ink = { live: [], shape: [], erasing: [], touch: null }
+type Pending = { page: number; n: number; stroke: Stroke }
+
+type PageProps = {
+  item: PageImage
+  index: number
+  count: number
+  near: boolean
+  top: number
+  w: number
+  h: number
+  editPage: EditPage | undefined
+  ink: Ink
+  pen: Pen
+  pending: Pending[]
+}
+
+// One page of the document: its picture, the same picture with the person's marks drawn in once any exist,
+// and what is being drawn right now on top.
+const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, h, editPage, ink, pen, pending }: PageProps) {
+  const styles = useStyles(makeStyles)
+  const marked = !!editPage && (editPage.strokes.length > 0 || editPage.texts.length > 0)
+  const preview = usePreview(near && marked ? editPage : undefined, 1800, 60, 'viewer')
+  const [shown, setShown] = useState(-1)
+  const cw = w
+  const ch = h - 2
+  const short = shortEdge(cw, ch)
+  const toPx = (pts: number[]) => pts.map((v, j) => (j % 2 === 0 ? v * cw : v * ch))
+  const own = pending.filter((p) => p.page === index && p.n > shown && !!editPage && editPage.strokes.includes(p.stroke))
+  const live: Stroke | null = ink.live.length >= 2 ? { kind: pen.brush.kind, color: pen.brush.color, width: pen.brush.width, points: ink.live } : null
+  return (
+    <View style={[styles.pageWrap, { top, width: w + 2, height: h }]} accessibilityLabel={`Page ${index + 1} of ${count}`}>
+      {/* Only the pages near the one on screen hold their picture, to save memory. */}
+      {near ? <Image source={{ uri: item.uri }} style={styles.flex} resizeMode="contain" resizeMethod="scale" fadeDuration={0} /> : null}
+      {near && marked ? <SwapImage uri={preview.uri} tag={preview.rev} onShown={(t) => setShown(t ?? -1)} /> : null}
+      {near ? (
+        <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+          {own.map((o, i) => (
+            <StrokeEl key={`p${i}`} px={toPx(o.stroke.points)} size={Math.max(1, o.stroke.width * short)} {...liveStyle(o.stroke.kind, o.stroke.color)} />
+          ))}
+          {live ? <StrokeEl px={ink.live} size={Math.max(1, live.width * short)} {...liveStyle(live.kind, live.color)} /> : null}
+          {ink.shape.map((path, i) => (
+            <StrokeEl key={`s${i}`} px={path} size={Math.max(1, pen.brush.width * short)} {...liveStyle(pen.brush.kind, pen.brush.color)} />
+          ))}
+          {editPage
+            ? ink.erasing.map((i) =>
+                editPage.strokes[i] ? <StrokeEl key={`e${i}`} px={toPx(editPage.strokes[i].points)} size={Math.max(1, editPage.strokes[i].width * short) + 6} color={ERASE_MARK} opacity={1} /> : null,
+              )
+            : null}
+        </Canvas>
+      ) : null}
+    </View>
+  )
+})
 
 export default function PdfViewer() {
   const { colors, type } = useTheme()
   const styles = useStyles(makeStyles)
-  const { uri, name } = useLocalSearchParams<{ uri: string; name?: string }>()
+  const { uri, name, edit } = useLocalSearchParams<{ uri: string; name?: string; edit?: string }>()
   const { width } = useWindowDimensions()
   const [pages, setPages] = useState<PageImage[] | null>(null)
   const [failed, setFailed] = useState(false)
@@ -37,6 +110,25 @@ export default function PdfViewer() {
   const total = useRef(0)
   const frame = useRef(0)
   const [hud, setHud] = useState({ page: 0, percent: 100 })
+
+  // Marking up happens right here on the open PDF. The tools slide up from the bottom; nothing is loaded again.
+  const [editing, setEditing] = useState(edit === '1')
+  const [trayOn, setTrayOn] = useState(edit === '1')
+  const [saving, setSaving] = useState(false)
+  const reduced = useReducedMotion()
+  const slide = useSharedValue(edit === '1' ? 1 : 0)
+  const trayStyle = useAnimatedStyle(() => (reduced ? { opacity: slide.get() } : { transform: [{ translateY: `${(1 - slide.get()) * 100}%` as const }] }))
+  const { pen, tray, closeOptions } = usePen()
+  const marks = useMarkup((s) => s.pages)
+  const owner = useMarkup((s) => s.owner)
+  const canUndo = useMarkup((s) => s.history.length > 0)
+  const canRedo = useMarkup((s) => s.future.length > 0)
+  const mine = owner === uri
+  const editPages = mine ? marks : []
+  const marked = editPages.filter((p) => p.strokes.length > 0 || p.texts.length > 0).length
+  const [ink, setInk] = useState<{ page: number; ink: Ink }>({ page: -1, ink: NO_INK })
+  const [pending, setPending] = useState<Pending[]>([])
+  const env = useRef({ editing, pen, pageWidth: 0, uri })
 
   // Page 1 appears as soon as it is drawn; the rest follow one by one while the person is already reading.
   useEffect(() => {
@@ -94,6 +186,33 @@ export default function PdfViewer() {
     }
   }
 
+  // The pages already drawn are what gets marked up, so there is nothing to wait for. Pages that arrive later join them.
+  useEffect(() => {
+    if (!editing || !uri || !pages || pages.length === 0) return
+    useMarkup.getState().ensure(uri, name ?? 'Document', pages)
+  }, [editing, uri, name, pages])
+  useEffect(() => {
+    if (editing) {
+      setTrayOn(true)
+      slide.set(withTiming(1, { duration: 220, easing: TRAY_EASE }))
+    } else {
+      closeOptions()
+      slide.set(
+        withTiming(0, { duration: 180, easing: TRAY_EASE }, (finished) => {
+          if (finished) scheduleOnRN(setTrayOn, false)
+        }),
+      )
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, slide])
+  // The marked pages are only a working copy; they go when the viewer closes.
+  useEffect(
+    () => () => {
+      if (useMarkup.getState().owner === env.current.uri) useMarkup.getState().reset()
+    },
+    [],
+  )
+
   // Moves the document, keeping it inside the screen. The labels re-render only when their value changes.
   const move = useCallback((x: number, y: number, s: number) => {
     const { w, h } = view.current
@@ -143,10 +262,13 @@ export default function PdfViewer() {
     move(w / 2 - ((w / 2 - x) / s) * next, h / 2 - ((h / 2 - y) / s) * next, next)
   }
 
-  // One finger scrolls, two fingers zoom around the point between them.
+  // One finger scrolls, two fingers zoom around the point between them. While marking up, one finger on a page
+  // draws instead, and a second finger lays the pen down again and takes over the zoom and move.
   const gesture = useMemo(() => {
     let fingers = 0
     let start = { cx: 0, cy: 0, d: 1, x: 0, y: 0, s: 1 }
+    type Draw = { page: number; action: 'free' | 'eraser' | 'shape'; points: number[]; start: { x: number; y: number }; last: { x: number; y: number }; erased: Set<number> }
+    let draw: Draw | null = null
     const read = (t: readonly { pageX: number; pageY: number }[]) => {
       const a = t[0]
       const b = t[1] ?? t[0]
@@ -156,16 +278,112 @@ export default function PdfViewer() {
         d: Math.max(1, Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY)),
       }
     }
+
+    // ---- where a touch lands on the pages ----
+    const pagePoint = (i: number, sx: number, sy: number, inside: boolean) => {
+      const c = cam.current
+      const t = tops.current[i]
+      if (!t) return null
+      const dx = (sx - c.x) / c.s
+      const dy = (sy - c.y) / c.s
+      const w = env.current.pageWidth
+      const nx = (dx - space.lg) / w
+      const ny = (dy - t.top - 1) / (t.height - 2)
+      if (inside && (nx < -0.02 || nx > 1.02 || ny < 0 || ny > 1)) return null
+      return { x: clamp01(nx), y: clamp01(ny) }
+    }
+    const pageAt = (sy: number) => {
+      const dy = (sy - cam.current.y) / cam.current.s
+      const i = tops.current.findIndex((t) => dy >= t.top && dy <= t.top + t.height)
+      return i < 0 ? null : i
+    }
+    const size = (i: number) => {
+      const t = tops.current[i]
+      return { w: env.current.pageWidth, h: t.height - 2 }
+    }
+    const model = (i: number) => useMarkup.getState().pages[i]
+    const px = (i: number, p: { x: number; y: number }) => {
+      const z = size(i)
+      return [p.x * z.w, p.y * z.h]
+    }
+    const stagePath = (i: number, path: number[]) => {
+      const z = size(i)
+      return path.map((v, j) => (j % 2 === 0 ? v * z.w : v * z.h))
+    }
+    const shapeAt = (d: Draw, b: { x: number; y: number }) => {
+      const pg = model(d.page)
+      return shapePaths(env.current.pen.shape, d.start, b, pg.width, pg.height)
+    }
+    const eraseTo = (d: Draw, a: { x: number; y: number }, b: { x: number; y: number }) => {
+      const pg = model(d.page)
+      const z = size(d.page)
+      const reach = ERASE_REACH / ((z.w / pg.width) * cam.current.s)
+      const steps = Math.max(1, Math.ceil((Math.hypot((b.x - a.x) * z.w, (b.y - a.y) * z.h) * cam.current.s) / 6))
+      const before = d.erased.size
+      for (let k = 0; k <= steps; k++) {
+        const x = a.x + ((b.x - a.x) * k) / steps
+        const y = a.y + ((b.y - a.y) * k) / steps
+        pg.strokes.forEach((st, i) => {
+          if (!d.erased.has(i) && isDrawn(st) && strokeNear(st, x, y, reach, pg.width, pg.height)) d.erased.add(i)
+        })
+      }
+      if (d.erased.size !== before) setInk((cur) => ({ page: d.page, ink: { ...cur.ink, erasing: [...d.erased] } }))
+    }
+    const show = (d: Draw, touch: { x: number; y: number } | null, patch: Partial<Ink>) => setInk({ page: d.page, ink: { ...NO_INK, touch, ...patch } })
+    const clear = () => {
+      draw = null
+      setInk((cur) => (cur.page === -1 ? cur : { page: -1, ink: NO_INK }))
+    }
+
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => {
+      onPanResponderGrant: (e) => {
         stop()
         fingers = 0
+        draw = null
+        const t = e.nativeEvent.touches
+        if (!env.current.editing || t.length !== 1) return
+        const sx = t[0].pageX - view.current.left
+        const sy = t[0].pageY - view.current.top
+        const i = pageAt(sy)
+        const p = i === null ? null : pagePoint(i, sx, sy, true)
+        if (i === null || !p || !model(i)) return
+        const tool = env.current.pen.tool
+        const d: Draw = { page: i, action: tool === 'eraser' ? 'eraser' : tool === 'shape' ? 'shape' : 'free', points: [p.x, p.y], start: p, last: p, erased: new Set() }
+        draw = d
+        const touch = { x: sx, y: sy }
+        if (d.action === 'free') show(d, touch, { live: px(i, p) })
+        else if (d.action === 'eraser') {
+          show(d, touch, {})
+          eraseTo(d, p, p)
+        } else show(d, touch, { shape: shapeAt(d, p).map((path) => stagePath(i, path)) })
       },
       onPanResponderMove: (e) => {
         const t = e.nativeEvent.touches
         if (t.length === 0) return
+        if (draw) {
+          if (t.length >= 2) {
+            clear()
+            fingers = 0
+          } else {
+            const d = draw
+            const sx = t[0].pageX - view.current.left
+            const sy = t[0].pageY - view.current.top
+            const p = pagePoint(d.page, sx, sy, false)
+            if (!p) return
+            const touch = { x: sx, y: sy }
+            if (d.action === 'free') {
+              d.points.push(p.x, p.y)
+              setInk((cur) => ({ page: d.page, ink: { ...NO_INK, touch, live: [...cur.ink.live, ...px(d.page, p)] } }))
+            } else if (d.action === 'eraser') {
+              eraseTo(d, d.last, p)
+              setInk((cur) => ({ page: d.page, ink: { ...cur.ink, touch } }))
+            } else show(d, touch, { shape: shapeAt(d, p).map((path) => stagePath(d.page, path)) })
+            d.last = p
+            return
+          }
+        }
         const now = read(t)
         const count = Math.min(2, t.length)
         // Adding or lifting a finger starts again from where the page is, so it never jumps.
@@ -178,8 +396,33 @@ export default function PdfViewer() {
         move(now.cx - ((start.cx - start.x) / start.s) * s, now.cy - ((start.cy - start.y) / start.s) * s, s)
       },
       onPanResponderRelease: (_e, g) => {
+        const d = draw
+        if (d) {
+          clear()
+          const pg = model(d.page)
+          if (!pg) return
+          const n = pg.rev + 1
+          const brush = env.current.pen.brush
+          if (d.action === 'free') {
+            if (d.points.length < 4) return
+            const stroke: Stroke = { kind: brush.kind, color: brush.color, width: brush.width, points: simplifyPoints(d.points, 0.0015) }
+            setPending((cur) => [...cur.slice(-30), { page: d.page, n, stroke }])
+            useMarkup.getState().commit(pg.id, { strokes: [...pg.strokes, stroke], texts: pg.texts })
+          } else if (d.action === 'eraser') {
+            if (d.erased.size === 0) return
+            useMarkup.getState().commit(pg.id, { strokes: pg.strokes.filter((_, i) => !d.erased.has(i)), texts: pg.texts })
+          } else {
+            const z = size(d.page)
+            if (Math.hypot((d.last.x - d.start.x) * z.w, (d.last.y - d.start.y) * z.h) * cam.current.s < 8) return
+            const added: Stroke[] = shapePaths(env.current.pen.shape, d.start, d.last, pg.width, pg.height).map((points) => ({ kind: brush.kind, color: brush.color, width: brush.width, points }))
+            setPending((cur) => [...cur.slice(-30), ...added.map((stroke) => ({ page: d.page, n, stroke }))])
+            useMarkup.getState().commit(pg.id, { strokes: [...pg.strokes, ...added], texts: pg.texts })
+          }
+          return
+        }
         if (fingers === 1) fling(g.vx, g.vy)
       },
+      onPanResponderTerminate: () => clear(),
     })
   }, [move, stop, fling])
 
@@ -192,6 +435,7 @@ export default function PdfViewer() {
   }
 
   const pageWidth = width - space.lg * 2
+  env.current = { editing, pen, pageWidth, uri }
   let end = space.sm
   tops.current = (pages ?? []).map((item) => {
     const height = (pageWidth * item.height) / item.width + 2
@@ -208,24 +452,69 @@ export default function PdfViewer() {
     move(x, y, s)
   }, [pages, move])
 
-  // Markup works on a copy of the pages; this PDF, and the document in InterNyay, stay as they are.
-  const markup = () => router.push({ pathname: '/markup', params: { uri, name: name ?? 'Document' } })
+  const toggleEdit = () => {
+    tap()
+    setEditing((v) => !v)
+  }
+
+  const leave = () => {
+    if (marked === 0) {
+      router.back()
+      return
+    }
+    Alert.alert('Leave without saving?', 'The marks you added will be lost. The original document is not changed either way.', [
+      { text: 'Keep marking up', style: 'cancel' },
+      { text: 'Leave', style: 'destructive', onPress: () => router.back() },
+    ])
+  }
+  const leaveRef = useRef(leave)
+  leaveRef.current = leave
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      leaveRef.current()
+      return true
+    })
+    return () => sub.remove()
+  }, [])
+
+  // Saves a copy on the phone with the marks drawn in. The PDF in InterNyay is not changed.
+  const saveCopy = async () => {
+    setSaving(true)
+    try {
+      await saveMarkedCopy(useMarkup.getState().pages, name ?? 'Document')
+    } catch (e) {
+      Alert.alert('Could not save a copy', userMessage(e, 'Please try again.'))
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const readText = () => router.push({ pathname: '/ocr', params: { uri, name: name ?? 'Document', page: String(hud.page) } })
 
   return (
-    <Screen edges={['top', 'bottom']}>
+    <Screen edges={trayOn ? ['top'] : ['top', 'bottom']}>
       <Header
         title={name ?? 'Document'}
         leftTitle
-        onBack={() => router.back()}
+        onBack={leave}
         right={
           <View style={styles.actions}>
             <Pressable onPress={readText} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Read text (OCR)">
               <Text style={styles.ocr}>OCR</Text>
             </Pressable>
-            <Pressable onPress={markup} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Markup">
-              <Feather name="edit-3" size={22} color={colors.ink} />
+            {marked > 0 && !trayOn ? (
+              <Pressable onPress={() => void saveCopy()} disabled={saving} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Save a copy with your marks">
+                {saving ? <ActivityIndicator color={colors.ink} /> : <Feather name="download" size={22} color={colors.ink} />}
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={toggleEdit}
+              style={[styles.iconBtn, editing && styles.iconOn]}
+              accessibilityRole="button"
+              accessibilityLabel={editing ? 'Stop marking up' : 'Mark up this document'}
+              accessibilityState={{ selected: editing }}
+            >
+              <Feather name="edit-3" size={22} color={editing ? colors.white : colors.ink} />
             </Pressable>
             <Pressable onPress={() => void print()} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Print">
               <Feather name="printer" size={22} color={colors.ink} />
@@ -248,18 +537,41 @@ export default function PdfViewer() {
           <View ref={box} style={styles.viewport} onLayout={onLayout} {...gesture.panHandlers}>
             <Animated.View style={[styles.sheet, { width, height: total.current, transform: [{ translateX: anim.x }, { translateY: anim.y }, { scale: anim.s }] }]}>
               {pages.map((item, index) => (
-                <View
+                <ViewerPage
                   key={`${index}-${item.uri}`}
-                  style={[styles.pageWrap, { top: tops.current[index].top, width: pageWidth + 2, height: tops.current[index].height }]}
-                  accessibilityLabel={`Page ${index + 1} of ${pages.length}`}
-                >
-                  {/* Only the pages near the one on screen hold their picture, to save memory. */}
-                  {Math.abs(index - hud.page) <= 2 && <Image source={{ uri: item.uri }} style={styles.flex} resizeMode="contain" resizeMethod="scale" fadeDuration={0} />}
-                </View>
+                  item={item}
+                  index={index}
+                  count={pages.length}
+                  near={Math.abs(index - hud.page) <= 2}
+                  top={tops.current[index].top}
+                  w={pageWidth}
+                  h={tops.current[index].height}
+                  editPage={editPages[index]}
+                  ink={ink.page === index ? ink.ink : NO_INK}
+                  pen={pen}
+                  pending={pending}
+                />
               ))}
             </Animated.View>
           </View>
-          <View style={styles.zoomBar}>
+        </>
+      )}
+      {trayOn ? (
+        <Reanimated.View style={trayStyle}>
+          <MarkupTray
+            title="Markup"
+            drawer
+            open
+            doneLabel={saving ? 'Saving…' : 'Save'}
+            doneIcon="download"
+            doneDisabled={marked === 0 || saving || !done}
+            onDone={() => void saveCopy()}
+            leftAction={<UndoRedo canUndo={canUndo} canRedo={canRedo} onUndo={() => useMarkup.getState().undo()} onRedo={() => useMarkup.getState().redo()} />}
+            {...tray}
+          />
+        </Reanimated.View>
+      ) : pages !== null && pages.length > 0 ? (
+        <View style={styles.zoomBar}>
             <Pressable
               onPress={() => zoomTo(cam.current.s / STEP)}
               disabled={hud.percent <= MIN_ZOOM * 100}
@@ -280,8 +592,7 @@ export default function PdfViewer() {
               <Feather name="zoom-in" size={22} color={colors.ink} />
             </Pressable>
           </View>
-        </>
-      )}
+      ) : null}
     </Screen>
   )
 }
@@ -296,6 +607,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   sheet: { position: 'absolute', left: 0, top: 0, transformOrigin: 'top left' },
   pageWrap: { position: 'absolute', left: space.lg - 1, backgroundColor: colors.surface, overflow: 'hidden', borderWidth: 1, borderColor: colors.line },
   ocr: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.ink },
+  iconOn: { backgroundColor: colors.bar, borderRadius: hit / 2 },
   zoomBar: {
     flexDirection: 'row',
     alignItems: 'center',

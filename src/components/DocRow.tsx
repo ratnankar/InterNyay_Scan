@@ -2,6 +2,7 @@ import { Feather } from '@expo/vector-icons'
 import { useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { Doc } from '@/api/types'
+import { PressScale } from '@/components/PressScale'
 import { previewDocument } from '@/pdf/documentPdf'
 import { userMessage } from '@/utils/errors'
 import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
@@ -31,11 +32,11 @@ export function DocRow({ doc, onMore, context }: { doc: Doc; onMore: () => void;
   }
 
   return (
-    <Pressable
+    <PressScale
       onPress={() => void open()}
       accessibilityRole="button"
       accessibilityLabel={`${doc.name}. ${parts.join(', ')}. Open document`}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+      style={styles.row}
     >
       <View style={[styles.icon, scan && styles.iconScan]}>
         {opening ? <ActivityIndicator color={colors.barDeep} /> : <Feather name={scan ? 'camera' : 'file-text'} size={20} color={colors.barDeep} />}
@@ -56,7 +57,7 @@ export function DocRow({ doc, onMore, context }: { doc: Doc; onMore: () => void;
       <Pressable onPress={onMore} hitSlop={8} style={styles.more} accessibilityRole="button" accessibilityLabel={`More actions for ${doc.name}`}>
         <Feather name="more-vertical" size={20} color={colors.inkFaint} />
       </Pressable>
-    </Pressable>
+    </PressScale>
   )
 }
 
@@ -78,5 +79,4 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   body: { flex: 1, gap: 2 },
   name: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 21, color: colors.ink },
   more: { alignSelf: 'stretch', width: 32, alignItems: 'center', justifyContent: 'center' },
-  pressed: { opacity: 0.75 },
 })

@@ -6,6 +6,7 @@ import { useEffect, useState, type ComponentProps } from 'react'
 import { ActivityIndicator, Alert, FlatList, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import { ActionSheet, type ActionItem } from '@/components/Sheet'
 import { FilterStrip } from '@/components/FilterStrip'
+import { PressScale } from '@/components/PressScale'
 import { SwapImage } from '@/components/SwapImage'
 import { Button, Header, Screen } from '@/components/ui'
 import { usePreview } from '@/imaging/usePreview'
@@ -47,12 +48,12 @@ function Tool({ icon, label, onPress, active, danger }: { icon: ToolIcon; label:
   const styles = useStyles(makeStyles)
   const color = danger ? colors.seal : active ? colors.accent : colors.ink
   return (
-    <Pressable
+    <PressScale
       onPress={() => {
         tap()
         onPress()
       }}
-      style={({ pressed }) => [styles.tool, active && styles.toolActive, pressed && styles.toolPressed]}
+      style={[styles.tool, active && styles.toolActive]}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: !!active }}
@@ -61,7 +62,7 @@ function Tool({ icon, label, onPress, active, danger }: { icon: ToolIcon; label:
       <Text style={[styles.toolLabel, { color }]} numberOfLines={1}>
         {label}
       </Text>
-    </Pressable>
+    </PressScale>
   )
 }
 
@@ -272,47 +273,47 @@ export default function Edit() {
       </View>
 
       <View style={styles.bottom}>
-        <Pressable
+        <PressScale
           onPress={() => {
             tap()
             router.push({ pathname: '/camera', params: { append: '1' } })
           }}
           accessibilityRole="button"
           accessibilityLabel="Keep scanning"
-          style={({ pressed }) => [styles.keep, pressed && styles.toolPressed]}
+          style={styles.keep}
         >
           <Text style={styles.keepText}>Keep scanning</Text>
-        </Pressable>
-        <Pressable
+        </PressScale>
+        <PressScale
           onPress={() => void pdf('share')}
           disabled={busy}
           accessibilityRole="button"
           accessibilityLabel="Share PDF"
-          style={({ pressed }) => [styles.shareBtn, pressed && styles.toolPressed]}
+          style={styles.shareBtn}
         >
           <Feather name="share-2" size={22} color={colors.ink} />
-        </Pressable>
+        </PressScale>
         <View style={styles.save}>
-          <Pressable
+          <PressScale
             onPress={() => {
               tap()
               router.push('/review')
             }}
             accessibilityRole="button"
             accessibilityLabel="Save PDF"
-            style={({ pressed }) => [styles.saveMain, pressed && styles.toolPressed]}
+            style={styles.saveMain}
           >
             <Text style={styles.saveText}>Save PDF</Text>
-          </Pressable>
+          </PressScale>
           <View style={styles.saveDivider} />
-          <Pressable
+          <PressScale
             onPress={() => setSaveOpen(true)}
             accessibilityRole="button"
             accessibilityLabel="More save options"
-            style={({ pressed }) => [styles.saveMore, pressed && styles.toolPressed]}
+            style={styles.saveMore}
           >
             <Feather name="chevron-up" size={22} color={colors.onGold} />
-          </Pressable>
+          </PressScale>
         </View>
       </View>
 
@@ -345,7 +346,6 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   saveDivider: { width: StyleSheet.hairlineWidth, height: 26, backgroundColor: colors.onGold, opacity: 0.4 },
   saveMore: { width: 46, minHeight: 50, alignItems: 'center', justifyContent: 'center' },
   toolActive: { backgroundColor: colors.barTint },
-  toolPressed: { opacity: 0.6 },
   toolLabel: { fontFamily: fonts.sansMedium, fontSize: 11, maxWidth: 76 },
   stripRow: { flexDirection: 'row', alignItems: 'center', paddingBottom: space.sm },
   strip: { gap: space.sm, paddingHorizontal: space.lg },

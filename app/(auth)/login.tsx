@@ -5,6 +5,7 @@ import { useRef, useState } from 'react'
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { AccountType } from '@/api/endpoints'
 import { getGoogleIdToken, googleAvailable } from '@/auth/google'
+import { PressScale } from '@/components/PressScale'
 import { Seal } from '@/components/Seal'
 import { Banner, Button, Field, Screen, Segmented } from '@/components/ui'
 import { useSession } from '@/store/session'
@@ -142,17 +143,17 @@ export default function Login() {
                     <Text style={type.small}>or</Text>
                     <View style={styles.orLine} />
                   </View>
-                  <Pressable
+                  <PressScale
                     onPress={() => void google()}
                     disabled={busy || googleBusy}
                     accessibilityRole="button"
                     accessibilityLabel={`Continue with Google as ${account === 'ADVOCATE' ? 'an advocate' : 'an associate'}`}
                     accessibilityState={{ disabled: busy || googleBusy, busy: googleBusy }}
-                    style={({ pressed }) => [styles.google, (busy || googleBusy) && styles.googleOff, pressed && styles.googlePressed]}
+                    style={[styles.google, (busy || googleBusy) && styles.googleOff]}
                   >
                     {googleBusy ? <ActivityIndicator color={colors.ink} /> : <AntDesign name="google" size={18} color={colors.ink} />}
                     <Text style={styles.googleLabel}>Continue with Google</Text>
-                  </Pressable>
+                  </PressScale>
                   <Text style={[type.caption, styles.googleHint]}>Use the Google account with the same email as your InterNyay account.</Text>
                 </>
               ) : null}
@@ -189,7 +190,6 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
     gap: space.md,
   },
   googleOff: { opacity: 0.5 },
-  googlePressed: { opacity: 0.8 },
   googleLabel: { fontFamily: fonts.sansSemi, fontSize: 15, color: colors.ink },
   googleHint: { textAlign: 'center', marginTop: space.sm },
   eye: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
