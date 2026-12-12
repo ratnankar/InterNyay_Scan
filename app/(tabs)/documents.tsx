@@ -1,6 +1,8 @@
 import { userMessage } from '@/utils/errors'
+import { Feather } from '@expo/vector-icons'
+import { router } from 'expo-router'
 import { useMemo, useState } from 'react'
-import { ActivityIndicator, FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useAllDocuments } from '@/api/queries'
 import { useNameLookups } from '@/api/lookups'
 import type { Doc } from '@/api/types'
@@ -9,7 +11,7 @@ import { DocRow } from '@/components/DocRow'
 import { Chip, EmptyState, ListLabel, Screen, SearchBar, SkeletonRows } from '@/components/ui'
 import { byNewest, matchesDoc, searchPlaceholder, type SearchIn } from '@/utils/docSearch'
 import { PAGE_SIZE, usePaged } from '@/utils/usePaged'
-import { space, useStyles, useTheme } from '@/theme'
+import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
 
 export default function Documents() {
   const { colors, type } = useTheme()
@@ -55,9 +57,21 @@ export default function Documents() {
         ListFooterComponent={paged.hasMore ? <ActivityIndicator color={colors.bar} style={styles.more} /> : undefined}
         ListHeaderComponent={
           <View style={styles.header}>
-            <Text style={type.title} accessibilityRole="header">
-              Documents
-            </Text>
+            <View style={styles.titleRow}>
+              <Text style={[type.title, styles.titleText]} accessibilityRole="header">
+                Documents
+              </Text>
+              <Pressable
+                onPress={() => router.push({ pathname: '/markup', params: { pick: '1' } })}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Markup a PDF or photo from this phone"
+                style={({ pressed }) => [styles.markupBtn, pressed && styles.pressed]}
+              >
+                <Feather name="edit-3" size={16} color={colors.ink} />
+                <Text style={styles.markupText}>Markup a file</Text>
+              </Pressable>
+            </View>
             <SearchBar value={search} onChangeText={setSearch} placeholder={searchPlaceholder(mode)} />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
               <Chip icon="user" label="Client" active={mode.client} onPress={() => setMode((m) => ({ client: !m.client, case: false }))} />
@@ -95,7 +109,12 @@ export default function Documents() {
   )
 }
 
-const makeStyles = () => StyleSheet.create({
+const makeStyles = ({ colors }: Theme) => StyleSheet.create({
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
+  titleText: { flex: 1 },
+  markupBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, paddingVertical: 7, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface },
+  markupText: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.ink },
+  pressed: { opacity: 0.7 },
   content: { padding: space.lg, paddingBottom: space.xxl * 2 },
   header: { gap: space.md, marginBottom: space.md },
   chips: { flexDirection: 'row', gap: space.sm },

@@ -1,6 +1,6 @@
 import { Feather } from '@expo/vector-icons'
 import Slider from '@react-native-community/slider'
-import { Canvas, Circle, DashPathEffect, Path, Rect as SkRect, Skia } from '@shopify/react-native-skia'
+import { Canvas, DashPathEffect, Path, Rect as SkRect } from '@shopify/react-native-skia'
 import { StatusBar } from 'expo-status-bar'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -9,11 +9,11 @@ import { Magnifier } from '@/components/Magnifier'
 import { MarkupTray, TRAY, type ToolId } from '@/components/MarkupTray'
 import { SwapImage } from '@/components/SwapImage'
 import { Sheet } from '@/components/Sheet'
+import { StrokeEl, livePath, liveStyle } from '@/components/StrokeEl'
 import { Button, Screen } from '@/components/ui'
 import {
   TEXT_COLORS,
   clamp01,
-  curveOps,
   isDrawn,
   moveStrokes,
   orientedSize,
@@ -178,29 +178,6 @@ function TextFrame({ rect, selected, onSelect, onMove, onScale }: { rect: Rect; 
       {selected ? <View {...handle.panHandlers} accessibilityRole="adjustable" accessibilityLabel="Drag to resize text" style={styles.grip} hitSlop={12} /> : null}
     </View>
   )
-}
-
-function livePath(points: number[]) {
-  const b = Skia.PathBuilder.Make()
-  for (const { op, v } of curveOps(points)) {
-    if (op === 'M') b.moveTo(v[0], v[1])
-    else if (op === 'L') b.lineTo(v[0], v[1])
-    else b.quadTo(v[0], v[1], v[2], v[3])
-  }
-  return b.build()
-}
-
-function liveStyle(kind: StrokeKind, color: string): { color: string; opacity: number; blend?: 'multiply' } {
-  if (kind === 'highlight') return { color, opacity: 0.45, blend: 'multiply' }
-  if (kind === 'pencil') return { color, opacity: 0.78 }
-  if (kind === 'magic') return { color: '#16386F', opacity: 0.35 }
-  if (kind === 'clean') return { color: '#8A96A3', opacity: 0.45 }
-  return { color, opacity: 1 }
-}
-
-function StrokeEl({ px, size, color, opacity, blend }: { px: number[]; size: number; color: string; opacity: number; blend?: 'multiply' }) {
-  if (px.length < 4) return <Circle cx={px[0]} cy={px[1]} r={size / 2} color={color} opacity={opacity} />
-  return <Path path={livePath(px)} color={color} style="stroke" strokeWidth={size} strokeCap="round" strokeJoin="round" opacity={opacity} blendMode={blend} />
 }
 
 export default function Annotate() {
@@ -526,7 +503,7 @@ export default function Annotate() {
   // A markup on a document stays on the phone: it is saved to the markup session, never to InterNyay.
   const done = () => {
     if (dirty) {
-      if (fromDocument) useMarkup.getState().updatePage(page.id, { strokes, texts })
+      if (fromDocument) useMarkup.getState().replaceMarks(page.id, { strokes, texts })
       else useDraft.getState().updatePage(page.id, { strokes, texts })
     }
     router.back()

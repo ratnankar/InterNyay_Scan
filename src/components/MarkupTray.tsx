@@ -1,6 +1,6 @@
 import { Feather } from '@expo/vector-icons'
 import Slider from '@react-native-community/slider'
-import { Canvas, Circle, DashPathEffect, LinearGradient, Path, RoundedRect, SweepGradient, vec } from '@shopify/react-native-skia'
+import { Canvas, Circle, DashPathEffect, Group, LinearGradient, Path, RoundedRect, SweepGradient, vec } from '@shopify/react-native-skia'
 import { type ComponentProps, type ReactNode, memo } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -10,7 +10,11 @@ import { tap } from '@/utils/haptics'
 
 // The Markup tray: a row of drawn tools (pen, pencil, highlighter, fountain pen, eraser, lasso and
 // shapes) with a colour circle at its left, and a bar with Cancel, the title and Done underneath.
-// It is dark in both app themes, the way the phone's own Markup is.
+// It is dark in both app themes, the way the phone's own Markup is. The tools are drawn small so the
+// tray stays a slim strip at the bottom of the screen.
+//
+// As a drawer (`drawer`), the same tray has a grab handle: tapping it folds the tools away so only the
+// slim bar is left, and the page gets the room back.
 
 export type ToolId = 'pen' | 'pencil' | 'highlight' | 'fountain' | 'eraser' | 'lasso' | 'shape'
 
@@ -25,8 +29,10 @@ export const TRAY = {
   screen: '#0B0B0C',
 }
 
-const W = 60
-const H = 118
+// The tools are drawn on a 60 x 118 board and shown at this fraction of that size.
+const S = 0.52
+const W = Math.round(60 * S)
+const H = Math.round(118 * S)
 const BODY = ['#5B6066', '#7A7F86', '#4A4E54']
 const SILVER = ['#F4F5F6', '#A4AAB0']
 
@@ -49,6 +55,7 @@ function Silver({ path }: { path: string }) {
 function ToolArt({ tool, color }: { tool: ToolId; color: string }) {
   return (
     <Canvas style={{ width: W, height: H }} pointerEvents="none">
+      <Group transform={[{ scale: S }]}>
       {tool === 'pen' ? (
         <>
           <Silver path="M30 4 L37 36 L23 36 Z" />
@@ -108,21 +115,23 @@ function ToolArt({ tool, color }: { tool: ToolId; color: string }) {
           <Path path="M22 110 L38 94 M27 94 L38 94 L38 105" style="stroke" strokeWidth={3} strokeCap="round" strokeJoin="round" color="#FF3B30" />
         </>
       ) : null}
+      </Group>
     </Canvas>
   )
 }
 
+const DOT = 34
 const RING = ['#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#00C7BE', '#007AFF', '#AF52DE', '#FF2D92', '#FF3B30']
 
 function ColorDot({ color, onPress }: { color: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Colour and thickness" hitSlop={8} style={styles.dot}>
-      <Canvas style={{ width: 52, height: 52 }} pointerEvents="none">
-        <Circle cx={26} cy={26} r={23.5} style="stroke" strokeWidth={4}>
-          <SweepGradient c={vec(26, 26)} colors={RING} />
+      <Canvas style={{ width: DOT, height: DOT }} pointerEvents="none">
+        <Circle cx={DOT / 2} cy={DOT / 2} r={DOT / 2 - 2} style="stroke" strokeWidth={3}>
+          <SweepGradient c={vec(DOT / 2, DOT / 2)} colors={RING} />
         </Circle>
-        <Circle cx={26} cy={26} r={17} color={color} />
-        <Circle cx={26} cy={26} r={17} style="stroke" strokeWidth={1} color="rgba(255,255,255,0.18)" />
+        <Circle cx={DOT / 2} cy={DOT / 2} r={DOT / 2 - 7} color={color} />
+        <Circle cx={DOT / 2} cy={DOT / 2} r={DOT / 2 - 7} style="stroke" strokeWidth={1} color="rgba(255,255,255,0.18)" />
       </Canvas>
     </Pressable>
   )
@@ -138,7 +147,7 @@ const Tool = memo(function Tool({ tool, label, selected, color, onPress }: { too
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected }}
-      style={[styles.tool, { marginTop: selected ? 0 : 18 }]}
+      style={[styles.tool, { marginTop: selected ? 0 : 10 }]}
     >
       <ToolArt tool={tool} color={color} />
     </Pressable>
@@ -163,7 +172,7 @@ const TOOL_LIST: { id: ToolId; label: string }[] = [
 
 type Props = {
   title: string
-  onCancel: () => void
+  onCancel?: () => void
   onDone: () => void
   // The drawing tools. Leave out for the modes that bring their own panel (children).
   tool?: ToolId
@@ -180,15 +189,42 @@ type Props = {
   options?: boolean
   onToggleOptions?: () => void
   children?: ReactNode
+  // Drawer mode: a grab handle folds the tools away. `onCancel` is then optional; `leftAction` takes its place.
+  drawer?: boolean
+  open?: boolean
+  onToggleOpen?: () => void
+  leftAction?: ReactNode
+  // Which tools to offer (default: all). Shapes is offered when 'shape' is in the list.
+  toolset?: ToolId[]
+  // The tools are shown faded, e.g. while the page is being scrolled instead of drawn on.
+  muted?: boolean
 }
 
-export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF3B30', inks, onColor, width = 0, widthRange = [0, 1], onWidth, shape, onShape, options, onToggleOptions, children }: Props) {
+export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF3B30', inks, onColor, width = 0, widthRange = [0, 1], onWidth, shape, onShape, options, onToggleOptions, children, drawer, open = true, onToggleOpen, leftAction, toolset, muted }: Props) {
   const insets = useSafeAreaInsets()
   const tools = tool !== undefined && onTool !== undefined
   const hasInk = tool !== 'eraser' && tool !== 'lasso'
+  const list = toolset ? TOOL_LIST.filter((t) => toolset.includes(t.id)) : TOOL_LIST
+  const showShape = !toolset || toolset.includes('shape')
+  const showTools = tools && (!drawer || open)
   return (
     <View style={[styles.wrap, { paddingBottom: insets.bottom }]}>
-      {tools && options && tool !== 'eraser' && tool !== 'lasso' ? (
+      {drawer ? (
+        <Pressable
+          onPress={() => {
+            tap()
+            onToggleOpen?.()
+          }}
+          hitSlop={{ top: 10, bottom: 6, left: 40, right: 40 }}
+          accessibilityRole="button"
+          accessibilityLabel={open ? 'Hide markup tools' : 'Show markup tools'}
+          accessibilityState={{ expanded: open }}
+          style={styles.handleHit}
+        >
+          <View style={styles.handle} />
+        </Pressable>
+      ) : null}
+      {showTools && options && tool !== 'eraser' && tool !== 'lasso' ? (
         <View style={styles.pop}>
           {tool === 'shape' ? (
             <View style={styles.shapes}>
@@ -204,7 +240,7 @@ export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF
                   accessibilityState={{ selected: shape === s.id }}
                   style={[styles.shapeBtn, shape === s.id && styles.shapeOn]}
                 >
-                  <Feather name={s.icon} size={22} color={TRAY.text} />
+                  <Feather name={s.icon} size={19} color={TRAY.text} />
                 </Pressable>
               ))}
             </View>
@@ -245,11 +281,11 @@ export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF
         </View>
       ) : null}
 
-      {tools ? (
-        <View style={styles.strip}>
+      {showTools ? (
+        <View style={[styles.strip, muted && styles.muted]}>
           <ColorDot color={color} onPress={() => onToggleOptions?.()} />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tools} style={styles.scroll}>
-            {TOOL_LIST.map((t) => (
+            {list.map((t) => (
               <Tool
                 key={t.id}
                 tool={t.id}
@@ -260,22 +296,26 @@ export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF
               />
             ))}
           </ScrollView>
-          <Tool
-            tool="shape"
-            label="Shapes"
-            selected={tool === 'shape'}
-            color={inks?.shape ?? color}
-            onPress={(next) => (next === tool ? onToggleOptions?.() : onTool(next))}
-          />
+          {showShape ? (
+            <Tool
+              tool="shape"
+              label="Shapes"
+              selected={tool === 'shape'}
+              color={inks?.shape ?? color}
+              onPress={(next) => (next === tool ? onToggleOptions?.() : onTool(next))}
+            />
+          ) : null}
         </View>
-      ) : (
+      ) : tools ? null : (
         <View style={styles.panel}>{children}</View>
       )}
 
       <View style={styles.bar}>
-        <Pressable onPress={onCancel} hitSlop={12} accessibilityRole="button" accessibilityLabel="Cancel" style={styles.side}>
-          <Text style={styles.action}>Cancel</Text>
-        </Pressable>
+        {leftAction ?? (
+          <Pressable onPress={onCancel} hitSlop={12} accessibilityRole="button" accessibilityLabel="Cancel" style={styles.side}>
+            <Text style={styles.action}>Cancel</Text>
+          </Pressable>
+        )}
         <Text style={styles.title} accessibilityRole="header">
           {title}
         </Text>
@@ -288,38 +328,41 @@ export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF
 }
 
 const styles = StyleSheet.create({
-  wrap: { backgroundColor: TRAY.bg, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingTop: 10 },
-  strip: { height: 96, flexDirection: 'row', alignItems: 'flex-start', overflow: 'hidden', paddingLeft: 14 },
-  dot: { width: 52, height: 52, marginTop: 22, marginRight: 6 },
+  wrap: { backgroundColor: TRAY.bg, borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingTop: 6 },
+  handleHit: { height: 14, alignItems: 'center', justifyContent: 'center' },
+  handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.3)' },
+  strip: { height: H - 6, flexDirection: 'row', alignItems: 'flex-start', overflow: 'hidden', paddingLeft: 12 },
+  muted: { opacity: 0.4 },
+  dot: { width: DOT, height: DOT, marginTop: 12, marginRight: 4 },
   scroll: { flex: 1 },
-  tools: { paddingHorizontal: 4, gap: 10 },
+  tools: { paddingHorizontal: 4, gap: 8 },
   tool: { width: W },
-  panel: { paddingHorizontal: 16, paddingBottom: 8, gap: 10 },
-  bar: { height: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 22 },
-  side: { minWidth: 76, height: 48, justifyContent: 'center' },
+  panel: { paddingHorizontal: 16, paddingBottom: 6, gap: 8 },
+  bar: { height: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18 },
+  side: { minWidth: 72, height: 40, justifyContent: 'center' },
   sideRight: { alignItems: 'flex-end' },
-  action: { fontFamily: fonts.sansMedium, fontSize: 21, color: TRAY.blue },
+  action: { fontFamily: fonts.sansMedium, fontSize: 16, color: TRAY.blue },
   done: { fontFamily: fonts.sansSemi },
-  title: { flex: 1, textAlign: 'center', fontFamily: fonts.sansSemi, fontSize: 22, color: TRAY.text },
+  title: { flex: 1, textAlign: 'center', fontFamily: fonts.sansSemi, fontSize: 16, color: TRAY.text },
   pop: {
     position: 'absolute',
     left: 12,
     right: 12,
     bottom: '100%',
     marginBottom: 8,
-    padding: 14,
-    gap: 14,
-    borderRadius: 18,
+    padding: 12,
+    gap: 12,
+    borderRadius: 16,
     backgroundColor: 'rgba(38,38,41,0.97)',
     borderWidth: 1,
     borderColor: TRAY.line,
   },
   shapes: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
-  shapeBtn: { flex: 1, height: 44, borderRadius: 12, backgroundColor: TRAY.tool, alignItems: 'center', justifyContent: 'center' },
+  shapeBtn: { flex: 1, height: 38, borderRadius: 10, backgroundColor: TRAY.tool, alignItems: 'center', justifyContent: 'center' },
   shapeOn: { backgroundColor: '#4A4A4F', borderWidth: 2, borderColor: TRAY.blue },
-  swatches: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 12 },
-  swatch: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)' },
+  swatches: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 10 },
+  swatch: { width: 28, height: 28, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)' },
   swatchOn: { borderWidth: 3, borderColor: TRAY.blue },
   sliderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  slider: { flex: 1, height: 36 },
+  slider: { flex: 1, height: 32 },
 })
