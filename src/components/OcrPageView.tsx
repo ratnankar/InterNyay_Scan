@@ -121,13 +121,19 @@ export const OcrPageView = memo(function OcrPageView({ width, height, uri, sourc
     },
   })
 
+  const startConfig = handleConfig('start')
   const startHandle = usePanGesture({
     runOnJS: true,
-    ...handleConfig('start'),
+    onBegin: startConfig.onBegin,
+    onUpdate: startConfig.onUpdate,
+    onFinalize: startConfig.onFinalize,
   })
+  const endConfig = handleConfig('end')
   const endHandle = usePanGesture({
     runOnJS: true,
-    ...handleConfig('end'),
+    onBegin: endConfig.onBegin,
+    onUpdate: endConfig.onUpdate,
+    onFinalize: endConfig.onFinalize,
   })
 
   // A page that scrolls away mid-drag must not leave the list locked.
