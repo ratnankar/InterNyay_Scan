@@ -2,10 +2,11 @@ import { Feather } from '@expo/vector-icons'
 import Slider from '@react-native-community/slider'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, type LayoutChangeEvent, Pressable, ScrollView, StyleSheet, Switch, Text, type TextStyle, View } from 'react-native'
+import { ActivityIndicator, type LayoutChangeEvent, ScrollView, StyleSheet, Switch, Text, type TextStyle, View } from 'react-native'
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures } from 'react-native-gesture-handler'
 import Animated, { type SharedValue, useAnimatedReaction, useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
+import { PressScale } from '@/components/PressScale'
 import { Button, Header, Screen } from '@/components/ui'
 import { orientedSize } from '@/imaging/marks'
 import { MAX_PHOTO_SCALE, MIN_PHOTO_SCALE, PAGE_SIZES, clampPhoto, isCustom, pageSizeRatio, type PageSizeId, type PhotoPlace } from '@/imaging/pageSizes'
@@ -178,7 +179,7 @@ export default function Resize() {
           const on = o.id === choice
           const landscape = o.ratio !== null && o.ratio > 1
           return (
-            <Pressable
+            <PressScale
               key={o.id}
               onPress={() => {
                 tap()
@@ -193,7 +194,7 @@ export default function Resize() {
               <Text style={[styles.optionLabel, on && styles.optionLabelOn]} numberOfLines={2}>
                 {o.label}
               </Text>
-            </Pressable>
+            </PressScale>
           )
         })}
       </ScrollView>

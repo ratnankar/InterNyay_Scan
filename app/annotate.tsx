@@ -4,12 +4,16 @@ import { Canvas, DashPathEffect, Path, Rect as SkRect } from '@shopify/react-nat
 import { StatusBar } from 'expo-status-bar'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, BackHandler, type LayoutChangeEvent, PanResponder, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
-import { Magnifier } from '@/components/Magnifier'
+import { ActivityIndicator, Alert, BackHandler, type LayoutChangeEvent, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures } from 'react-native-gesture-handler'
+import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
+import { PressScale } from '@/components/PressScale'
+import { LiveMagnifier } from '@/components/LiveMagnifier'
 import { MarkupTray, TRAY, type ToolId } from '@/components/MarkupTray'
 import { SwapImage } from '@/components/SwapImage'
 import { Sheet } from '@/components/Sheet'
-import { StrokeEl, livePath, liveStyle } from '@/components/StrokeEl'
+import { LiveInk, LiveShapes, StrokeEl, smoothPath, liveStyle } from '@/components/StrokeEl'
 import { Button, Screen } from '@/components/ui'
 import {
   TEXT_COLORS,
@@ -94,10 +98,10 @@ function DarkSlider({ label, value, min, max, onDone }: { label: string; value: 
 function DarkButton({ label, icon, onPress, danger }: { label: string; icon: 'plus' | 'trash-2'; onPress: () => void; danger?: boolean }) {
   const styles = useStyles(makeStyles)
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={styles.darkBtn}>
+    <PressScale onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={styles.darkBtn}>
       <Feather name={icon} size={18} color={danger ? '#FF6B63' : TRAY.text} />
       <Text style={[styles.darkBtnText, danger && { color: '#FF6B63' }]}>{label}</Text>
-    </Pressable>
+    </PressScale>
   )
 }
 
@@ -106,7 +110,7 @@ function Swatches({ palette, value, onChange }: { palette: string[]; value: stri
   return (
     <View style={styles.swatches}>
       {palette.map((c) => (
-        <Pressable
+        <PressScale
           key={c}
           onPress={() => {
             tap()
@@ -124,59 +128,69 @@ function Swatches({ palette, value, onChange }: { palette: string[]; value: stri
 
 function TextFrame({ rect, selected, onSelect, onMove, onScale }: { rect: Rect; selected: boolean; onSelect: () => void; onMove: (dx: number, dy: number) => void; onScale: (factor: number) => void }) {
   const styles = useStyles(makeStyles)
-  const [drag, setDrag] = useState({ x: 0, y: 0 })
-  const moved = useRef(false)
-  const [grow, setGrow] = useState(0)
-  const latest = useRef({ onSelect, onMove, onScale, w: rect.w })
-  latest.current = { onSelect, onMove, onScale, w: Math.max(rect.w, 32) }
-  const responder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onPanResponderGrant: () => {
-          moved.current = false
-          latest.current.onSelect()
-        },
-        onPanResponderMove: (_, g) => {
-          if (Math.abs(g.dx) + Math.abs(g.dy) > 4) moved.current = true
-          setDrag({ x: g.dx, y: g.dy })
-        },
-        onPanResponderRelease: (_, g) => {
-          setDrag({ x: 0, y: 0 })
-          if (moved.current) latest.current.onMove(g.dx, g.dy)
-        },
-        onPanResponderTerminate: () => setDrag({ x: 0, y: 0 }),
-      }),
-    [],
-  )
-  const handle = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onPanResponderMove: (_, g) => setGrow(g.dx),
-        onPanResponderRelease: (_, g) => {
-          setGrow(0)
-          latest.current.onScale(Math.max(0.3, (latest.current.w + g.dx) / latest.current.w))
-        },
-        onPanResponderTerminate: () => setGrow(0),
-      }),
-    [],
-  )
+  const dragX = useSharedValue(0)
+  const dragY = useSharedValue(0)
+  const grow = useSharedValue(0)
   const baseW = Math.max(rect.w, 32)
   const baseH = Math.max(rect.h, 32)
-  const factor = Math.max(0.3, (baseW + grow) / baseW)
-  const w = baseW * factor
-  const h = baseH * factor
+
+  const move = usePanGesture({
+    minDistance: 0,
+    onBegin: () => {
+      'worklet'
+      scheduleOnRN(onSelect)
+    },
+    onUpdate: (e) => {
+      'worklet'
+      dragX.set(e.translationX)
+      dragY.set(e.translationY)
+    },
+    onDeactivate: (e) => {
+      'worklet'
+      const moved = Math.abs(e.translationX) + Math.abs(e.translationY) > 4
+      dragX.set(0)
+      dragY.set(0)
+      if (moved) scheduleOnRN(onMove, e.translationX, e.translationY)
+    },
+  })
+
+  const resize = usePanGesture({
+    minDistance: 0,
+    onUpdate: (e) => {
+      'worklet'
+      grow.set(e.translationX)
+    },
+    onDeactivate: (e) => {
+      'worklet'
+      grow.set(0)
+      scheduleOnRN(onScale, Math.max(0.3, (baseW + e.translationX) / baseW))
+    },
+  })
+
+  const frameStyle = useAnimatedStyle(() => {
+    const factor = Math.max(0.3, (baseW + grow.get()) / baseW)
+    return {
+      width: baseW * factor,
+      height: baseH * factor,
+      transform: [{ translateX: dragX.get() }, { translateY: dragY.get() }],
+    }
+  })
+
   return (
-    <View
-      {...responder.panHandlers}
-      accessibilityRole="button"
-      accessibilityLabel="Text box"
-      accessibilityState={{ selected }}
-      style={[styles.frame, selected && styles.frameOn, { left: rect.x + drag.x - (baseW - rect.w) / 2, top: rect.y + drag.y - (baseH - rect.h) / 2, width: w, height: h }]}
-    >
-      {selected ? <View {...handle.panHandlers} accessibilityRole="adjustable" accessibilityLabel="Drag to resize text" style={styles.grip} hitSlop={12} /> : null}
-    </View>
+    <GestureDetector gesture={move}>
+      <Animated.View
+        accessibilityRole="button"
+        accessibilityLabel="Text box"
+        accessibilityState={{ selected }}
+        style={[styles.frame, selected && styles.frameOn, { left: rect.x - (baseW - rect.w) / 2, top: rect.y - (baseH - rect.h) / 2 }, frameStyle]}
+      >
+        {selected ? (
+          <GestureDetector gesture={resize}>
+            <View accessibilityRole="adjustable" accessibilityLabel="Drag to resize text" style={styles.grip} hitSlop={12} />
+          </GestureDetector>
+        ) : null}
+      </Animated.View>
+    </GestureDetector>
   )
 }
 
@@ -197,9 +211,12 @@ export default function Annotate() {
   const [future, setFuture] = useState<Snapshot[]>([])
   const [edit, setEdit] = useState(0)
   const [pending, setPending] = useState<{ n: number; stroke: Stroke }[]>([])
-  const [live, setLive] = useState<number[]>([])
-  const [liveShape, setLiveShape] = useState<number[][]>([])
-  const [lassoPx, setLassoPx] = useState<number[]>([])
+  const live = useSharedValue<number[]>([])
+  const focus = useSharedValue({ x: 0, y: 0 })
+  const lens = useSharedValue(0)
+  const liveShape = useSharedValue<number[][]>([])
+  const lassoPx = useSharedValue<number[]>([])
+  const lassoPath = useDerivedValue(() => smoothPath(lassoPx.get()))
   const [erasing, setErasing] = useState<number[]>([])
   const [selection, setSelection] = useState<number[]>([])
   const [shift, setShift] = useState<{ x: number; y: number } | null>(null)
@@ -207,6 +224,7 @@ export default function Annotate() {
   const [box, setBox] = useState({ w: 0, h: 0 })
   const [shownRev, setShownRev] = useState(-1)
   const [view, setView] = useState<View2D>({ z: 1, x: 0, y: 0 })
+  const viewSV = useSharedValue<View2D>({ z: 1, x: 0, y: 0 })
 
   const [tool, setTool] = useState<ToolId>('pen')
   const [shape, setShape] = useState<ShapeId>('rect')
@@ -278,17 +296,17 @@ export default function Annotate() {
   }, [])
 
   // One finger works the current tool. Two fingers zoom and move the page; whatever was started is dropped.
-  const responder = useMemo(() => {
+  const engine = useMemo(() => {
     let origin = { x: 0, y: 0 }
-    let stage = { x: 0, y: 0 }
     let points: number[] = []
-    let pinch: { d0: number; view0: View2D; cx: number; cy: number } | null = null
     let action: Action = 'free'
     let start = { x: 0, y: 0 }
     let last = { x: 0, y: 0 }
     let erased = new Set<number>()
     let lasso: number[] = []
     let moved = { x: 0, y: 0 }
+    let travelled = false
+    let dropped = false
 
     const toNorm = (dx: number, dy: number) => {
       const { rect: r, view: v } = state.current
@@ -305,7 +323,6 @@ export default function Annotate() {
       const r = state.current.rect
       return path.map((v, j) => (j % 2 === 0 ? r.x + v * r.w : r.y + v * r.h))
     }
-    const spread = (t: readonly { pageX: number; pageY: number }[]) => Math.max(1, Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY))
     const pickAction = (): Action => {
       const cur = state.current
       if (cur.mode !== 'markup') return 'free'
@@ -339,42 +356,39 @@ export default function Annotate() {
       lasso = []
       erased = new Set()
       moved = { x: 0, y: 0 }
-      setLive([])
-      setLiveShape([])
-      setLassoPx([])
+      live.set([])
+      lens.set(0)
+      liveShape.set([])
+      lassoPx.set([])
       setErasing([])
       setShift(null)
       setTouch(null)
     }
 
-    return PanResponder.create({
-      onStartShouldSetPanResponder: () => state.current.mode !== 'text',
-      onMoveShouldSetPanResponder: () => state.current.mode !== 'text',
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (e) => {
-        const t = e.nativeEvent.touches[0] ?? e.nativeEvent
-        // The stage is the touched view, so page position minus position in the view is its corner on screen.
-        stage = { x: t.pageX - t.locationX, y: t.pageY - t.locationY }
-        origin = { x: t.locationX, y: t.locationY }
-        pinch = null
+    return {
+      begin: (x: number, y: number) => {
+        origin = { x, y }
         points = []
         lasso = []
         erased = new Set()
         moved = { x: 0, y: 0 }
-        if (e.nativeEvent.touches.length >= 2) return
+        travelled = false
+        dropped = false
         const p = toNorm(0, 0)
         if (!p) return
         start = p
         last = p
         action = pickAction()
-        setTouch(origin)
+        focus.set(origin)
+        lens.set(1)
+        if (action === 'eraser') setTouch(origin)
         if (action === 'free') {
           points = [p.x, p.y]
-          setLive(px(p))
+          live.set(px(p))
         } else if (action === 'eraser') {
           eraseTo(p, p)
         } else if (action === 'shape') {
-          setLiveShape(shapeAt(p, p).map(stagePath))
+          liveShape.set(shapeAt(p, p).map(stagePath))
         } else {
           const { selection: sel, strokes: all } = state.current
           const b = strokeBounds(all, sel)
@@ -385,58 +399,56 @@ export default function Annotate() {
           } else {
             setSelection([])
             lasso = [p.x, p.y]
-            setLassoPx(px(p))
+            lassoPx.set(px(p))
           }
         }
       },
-      onPanResponderMove: (e, g) => {
-        const t = e.nativeEvent.touches
-        if (t.length >= 2) {
-          const mid = { x: (t[0].pageX + t[1].pageX) / 2 - stage.x, y: (t[0].pageY + t[1].pageY) / 2 - stage.y }
-          if (!pinch) {
-            reset()
-            const v = state.current.view
-            pinch = { d0: spread(t), view0: v, cx: (mid.x - v.x) / v.z, cy: (mid.y - v.y) / v.z }
-          }
-          const z = clampZoom(pinch.view0.z * (spread(t) / pinch.d0))
-          const { w, h } = state.current.box
-          setView({
-            z,
-            x: Math.min(0, Math.max(w * (1 - z), mid.x - pinch.cx * z)),
-            y: Math.min(0, Math.max(h * (1 - z), mid.y - pinch.cy * z)),
-          })
-          return
-        }
-        if (pinch) return
-        setTouch({ x: origin.x + g.dx, y: origin.y + g.dy })
-        const p = toNorm(g.dx, g.dy)
+      move: (dx: number, dy: number) => {
+        if (dropped) return
+        travelled = true
+        const at = { x: origin.x + dx, y: origin.y + dy }
+        focus.set(at)
+        if (action === 'eraser') setTouch(at)
+        const p = toNorm(dx, dy)
         if (!p) return
         if (action === 'free') {
           if (points.length === 0) return
           points.push(p.x, p.y)
           const q = px(p)
-          setLive((cur) => [...cur, q[0], q[1]])
+          live.modify((cur) => {
+            'worklet'
+            cur.push(q[0], q[1])
+            return cur
+          })
         } else if (action === 'eraser') {
           eraseTo(last, p)
         } else if (action === 'shape') {
-          setLiveShape(shapeAt(start, p).map(stagePath))
+          liveShape.set(shapeAt(start, p).map(stagePath))
         } else if (action === 'lasso') {
           lasso.push(p.x, p.y)
           const q = px(p)
-          setLassoPx((cur) => [...cur, q[0], q[1]])
+          lassoPx.modify((cur) => {
+            'worklet'
+            cur.push(q[0], q[1])
+            return cur
+          })
         } else if (action === 'move') {
           moved = { x: p.x - start.x, y: p.y - start.y }
           setShift(moved)
         }
         last = p
       },
-      onPanResponderRelease: () => {
-        const wasPinch = pinch !== null
-        pinch = null
-        const cur = state.current
-        const done = { action, points, lasso, erased, moved, start, last }
+      abandon: () => {
+        dropped = true
         reset()
-        if (wasPinch) return
+      },
+      end: (canceled: boolean) => {
+        const cur = state.current
+        const done = { action, points, lasso, erased, moved, start, last, skip: dropped || (canceled && travelled) }
+        reset()
+        dropped = false
+        travelled = false
+        if (done.skip) return
         if (done.action === 'free') {
           if (done.points.length < 2) return
           const b = cur.brush
@@ -459,12 +471,92 @@ export default function Annotate() {
           commitRef.current({ strokes: moveStrokes(cur.strokes, cur.selection, done.moved.x, done.moved.y), texts: cur.texts })
         }
       },
-      onPanResponderTerminate: () => {
-        pinch = null
-        reset()
-      },
-    })
+    }
   }, [])
+
+  const hold = useRef({ pinch: false, pan: false })
+  const grip = useRef<{ view0: View2D; cx: number; cy: number } | null>(null)
+  const fingers = useRef({ scale: 1, x: 0, y: 0 })
+  const emitZoom = () => {
+    if (!hold.current.pinch || !hold.current.pan) return
+    const m = fingers.current
+    if (!grip.current) {
+      engine.abandon()
+      const v = viewSV.get()
+      grip.current = { view0: v, cx: (m.x - v.x) / v.z, cy: (m.y - v.y) / v.z }
+    }
+    const g = grip.current
+    const z = clampZoom(g.view0.z * m.scale)
+    const { w, h } = state.current.box
+    viewSV.set({
+      z,
+      x: Math.min(0, Math.max(w * (1 - z), m.x - g.cx * z)),
+      y: Math.min(0, Math.max(h * (1 - z), m.y - g.cy * z)),
+    })
+  }
+  const endZoom = (key: 'pinch' | 'pan') => {
+    hold.current[key] = false
+    if (grip.current) {
+      grip.current = null
+      setView(viewSV.get())
+    }
+  }
+
+  const enabled = mode !== 'text'
+
+  const draw = usePanGesture({
+    runOnJS: true,
+    enabled,
+    maxPointers: 1,
+    minDistance: 0,
+    onBegin: (e) => engine.begin(e.x, e.y),
+    onUpdate: (e) => engine.move(e.translationX, e.translationY),
+    onFinalize: (e) => engine.end(e.canceled),
+  })
+
+  const pinch = usePinchGesture({
+    runOnJS: true,
+    enabled,
+    onActivate: () => {
+      hold.current.pinch = true
+      fingers.current.scale = 1
+    },
+    onUpdate: (e) => {
+      fingers.current.scale = e.scale
+      emitZoom()
+    },
+    onFinalize: () => endZoom('pinch'),
+  })
+
+  const twoFingers = usePanGesture({
+    runOnJS: true,
+    enabled,
+    minPointers: 2,
+    minDistance: 0,
+    averageTouches: true,
+    onActivate: (e) => {
+      hold.current.pan = true
+      fingers.current.x = e.x
+      fingers.current.y = e.y
+    },
+    onUpdate: (e) => {
+      fingers.current.x = e.x
+      fingers.current.y = e.y
+      emitZoom()
+    },
+    onFinalize: () => endZoom('pan'),
+  })
+
+  const stage = useSimultaneousGestures(draw, pinch, twoFingers)
+
+  useEffect(() => {
+    viewSV.set(view)
+  }, [view, viewSV])
+
+  const overlayStyle = useAnimatedStyle(() => {
+    const v = viewSV.get()
+    return { transform: [{ translateX: v.x }, { translateY: v.y }, { scale: v.z }] }
+  })
 
   if (!page || !working) return <Screen>{null}</Screen>
 
@@ -585,25 +677,24 @@ export default function Annotate() {
     : null
   const inkSize = (s: Stroke) => Math.max(1, s.width * short)
   const shown = (s: Stroke) => (shift ? toPx(s.points).map((v, j) => v + (j % 2 === 0 ? shift.x * rect.w : shift.y * rect.h)) : toPx(s.points))
-  const liveStroke: Stroke | null = live.length >= 2 ? { kind, color: brush.color, width: brush.width, points: live } : null
   const eraserRing = tool === 'eraser' && mode === 'markup' && touch !== null
-  const loupe = touch !== null && !!preview.uri && box.w > 0 && view.z < 2 && (mode === 'magic' || mode === 'cleanup' || (mode === 'markup' && drawing && tool !== 'shape'))
+  const loupe = !!preview.uri && box.w > 0 && view.z < 2 && (mode === 'magic' || mode === 'cleanup' || (mode === 'markup' && drawing && tool !== 'shape'))
 
   return (
     <Screen edges={['top']} style={styles.screen}>
       <StatusBar style="light" />
       <View style={styles.top}>
         <View style={styles.topGroup}>
-          <Pressable onPress={undo} disabled={!dirty} hitSlop={6} accessibilityRole="button" accessibilityLabel="Undo" style={styles.iconBtn}>
+          <PressScale onPress={undo} disabled={!dirty} hitSlop={6} accessibilityRole="button" accessibilityLabel="Undo" style={styles.iconBtn}>
             <Feather name="corner-up-left" size={22} color={dirty ? TRAY.text : 'rgba(255,255,255,0.28)'} />
-          </Pressable>
-          <Pressable onPress={redo} disabled={future.length === 0} hitSlop={6} accessibilityRole="button" accessibilityLabel="Redo" style={styles.iconBtn}>
+          </PressScale>
+          <PressScale onPress={redo} disabled={future.length === 0} hitSlop={6} accessibilityRole="button" accessibilityLabel="Redo" style={styles.iconBtn}>
             <Feather name="corner-up-right" size={22} color={future.length > 0 ? TRAY.text : 'rgba(255,255,255,0.28)'} />
-          </Pressable>
+          </PressScale>
         </View>
         <View style={styles.topGroup}>
           {mode === 'markup' || mode === 'text' ? (
-            <Pressable
+            <PressScale
               onPress={() => {
                 setMode(mode === 'text' ? 'markup' : 'text')
                 setOptions(false)
@@ -616,97 +707,96 @@ export default function Annotate() {
               style={[styles.iconBtn, mode === 'text' && styles.iconOn]}
             >
               <Feather name={mode === 'text' ? 'edit-3' : 'type'} size={21} color={TRAY.text} />
-            </Pressable>
+            </PressScale>
           ) : null}
-          <Pressable onPress={clearAll} hitSlop={6} accessibilityRole="button" accessibilityLabel="Remove all markup" style={styles.iconBtn}>
+          <PressScale onPress={clearAll} hitSlop={6} accessibilityRole="button" accessibilityLabel="Remove all markup" style={styles.iconBtn}>
             <Feather name="trash-2" size={21} color={strokes.length + texts.length > 0 ? '#FF6B63' : 'rgba(255,255,255,0.28)'} />
-          </Pressable>
+          </PressScale>
         </View>
       </View>
 
-      <View style={styles.stage} onLayout={onLayout} {...responder.panHandlers}>
-        <View pointerEvents="none" style={[styles.overlay, { transformOrigin: '0 0', transform: [{ translateX: view.x }, { translateY: view.y }, { scale: view.z }] }]}>
-          <SwapImage uri={preview.uri} tag={preview.rev} onShown={(t) => setShownRev(t ?? -1)} />
-          <Canvas style={styles.overlay} pointerEvents="none">
-            {overlay.map((o, i) => {
-              const style = liveStyle(o.stroke.kind, o.stroke.color)
-              return <StrokeEl key={`p${i}`} px={toPx(o.stroke.points)} size={inkSize(o.stroke)} {...style} />
-            })}
-            {liveStroke ? <StrokeEl px={live} size={inkSize(liveStroke)} {...liveStyle(kind, brush.color)} /> : null}
-            {liveShape.map((path, i) => (
-              <StrokeEl key={`s${i}`} px={path} size={Math.max(1, brush.width * short)} {...liveStyle(kind, brush.color)} />
-            ))}
-            {erasing.map((i) => (strokes[i] ? <StrokeEl key={`e${i}`} px={toPx(strokes[i].points)} size={inkSize(strokes[i]) + 6} color={ERASE_MARK} opacity={1} /> : null))}
-            {sel.map((i) => (
-              <StrokeEl key={`h${i}`} px={shown(strokes[i])} size={inkSize(strokes[i]) + 8} color={SELECT} opacity={0.35} />
-            ))}
-            {shift ? sel.map((i) => <StrokeEl key={`g${i}`} px={shown(strokes[i])} size={inkSize(strokes[i])} {...liveStyle(strokes[i].kind, strokes[i].color)} />) : null}
-            {selBox ? (
-              <SkRect x={selBox.x - 6} y={selBox.y - 6} width={selBox.w + 12} height={selBox.h + 12} style="stroke" strokeWidth={1.5 / view.z} color={SELECT}>
-                <DashPathEffect intervals={[8 / view.z, 6 / view.z]} />
-              </SkRect>
-            ) : null}
-            {lassoPx.length >= 4 ? (
-              <Path path={livePath(lassoPx)} style="stroke" strokeWidth={2 / view.z} color={SELECT}>
+      <GestureDetector gesture={stage}>
+        <View style={styles.stage} onLayout={onLayout}>
+          <Animated.View pointerEvents="none" style={[styles.overlay, styles.overlayOrigin, overlayStyle]}>
+            <SwapImage uri={preview.uri} tag={preview.rev} onShown={(t) => setShownRev(t ?? -1)} />
+            <Canvas style={styles.overlay} pointerEvents="none">
+              {overlay.map((o, i) => {
+                const style = liveStyle(o.stroke.kind, o.stroke.color)
+                return <StrokeEl key={`p${i}`} px={toPx(o.stroke.points)} size={inkSize(o.stroke)} {...style} />
+              })}
+              <LiveInk points={live} size={Math.max(1, brush.width * short)} {...liveStyle(kind, brush.color)} />
+              <LiveShapes shapes={liveShape} size={Math.max(1, brush.width * short)} {...liveStyle(kind, brush.color)} />
+              {erasing.map((i) => (strokes[i] ? <StrokeEl key={`e${i}`} px={toPx(strokes[i].points)} size={inkSize(strokes[i]) + 6} color={ERASE_MARK} opacity={1} /> : null))}
+              {sel.map((i) => (
+                <StrokeEl key={`h${i}`} px={shown(strokes[i])} size={inkSize(strokes[i]) + 8} color={SELECT} opacity={0.35} />
+              ))}
+              {shift ? sel.map((i) => <StrokeEl key={`g${i}`} px={shown(strokes[i])} size={inkSize(strokes[i])} {...liveStyle(strokes[i].kind, strokes[i].color)} />) : null}
+              {selBox ? (
+                <SkRect x={selBox.x - 6} y={selBox.y - 6} width={selBox.w + 12} height={selBox.h + 12} style="stroke" strokeWidth={1.5 / view.z} color={SELECT}>
+                  <DashPathEffect intervals={[8 / view.z, 6 / view.z]} />
+                </SkRect>
+              ) : null}
+              <Path path={lassoPath} style="stroke" strokeWidth={2 / view.z} color={SELECT}>
                 <DashPathEffect intervals={[8 / view.z, 6 / view.z]} />
               </Path>
-            ) : null}
-          </Canvas>
+            </Canvas>
+          </Animated.View>
+
+          {view.z > 1.01 ? (
+            <PressScale onPress={() => setView({ z: 1, x: 0, y: 0 })} style={styles.zoomPill} accessibilityRole="button" accessibilityLabel="Show whole page">
+              <Feather name="minimize" size={14} color="#FFFFFF" />
+              <Text style={styles.zoomPillText}>{`${view.z.toFixed(1)}×  Fit`}</Text>
+            </PressScale>
+          ) : null}
+
+          {tool === 'lasso' && mode === 'markup' && sel.length > 0 && !shift ? (
+            <View style={styles.selBar}>
+              <Text style={styles.selText}>{sel.length === 1 ? '1 mark selected' : `${sel.length} marks selected`}</Text>
+              <PressScale onPress={deleteSelection} hitSlop={8} accessibilityRole="button" accessibilityLabel="Delete selected marks" style={styles.selBtn}>
+                <Feather name="trash-2" size={16} color="#FF6B63" />
+                <Text style={styles.selDelete}>Delete</Text>
+              </PressScale>
+              <PressScale onPress={() => setSelection([])} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear selection" style={styles.selBtn}>
+                <Feather name="x" size={18} color={TRAY.text} />
+              </PressScale>
+            </View>
+          ) : null}
+
+          {eraserRing && touch ? <View pointerEvents="none" style={[styles.ring, { left: touch.x - ERASE_REACH, top: touch.y - ERASE_REACH }]} /> : null}
+
+          {loupe && preview.uri ? (
+            <LiveMagnifier
+              uri={preview.uri}
+              shown={zoomed}
+              focus={focus}
+              visible={lens}
+              diameter={LOUPE}
+              magnification={LOUPE_ZOOM}
+              box={box}
+              ring={mode === 'magic' || mode === 'cleanup' ? Math.max(1, brush.width * short) * view.z * lensScale(zoomed, LOUPE_ZOOM) : undefined}
+            />
+          ) : null}
+
+          {mode === 'text'
+            ? texts.map((t) => (
+                <TextFrame
+                  key={t.id}
+                  rect={frameFor(t)}
+                  selected={t.id === selected}
+                  onSelect={() => setSelected(t.id)}
+                  onScale={(f) => patchText(t.id, { size: Math.min(0.2, Math.max(0.012, t.size * f)), w: Math.min(2.5, Math.max(0.05, t.w * f)) })}
+                  onMove={(dx, dy) => patchText(t.id, { cx: clamp01(t.cx + dx / rect.w), cy: clamp01(t.cy + dy / rect.h) })}
+                />
+              ))
+            : null}
+
+          {preview.busy ? (
+            <View style={styles.busy} pointerEvents="none">
+              <ActivityIndicator color="#FFFFFF" />
+            </View>
+          ) : null}
         </View>
-
-        {view.z > 1.01 ? (
-          <Pressable onPress={() => setView({ z: 1, x: 0, y: 0 })} style={styles.zoomPill} accessibilityRole="button" accessibilityLabel="Show whole page">
-            <Feather name="minimize" size={14} color="#FFFFFF" />
-            <Text style={styles.zoomPillText}>{`${view.z.toFixed(1)}×  Fit`}</Text>
-          </Pressable>
-        ) : null}
-
-        {tool === 'lasso' && mode === 'markup' && sel.length > 0 && !shift ? (
-          <View style={styles.selBar}>
-            <Text style={styles.selText}>{sel.length === 1 ? '1 mark selected' : `${sel.length} marks selected`}</Text>
-            <Pressable onPress={deleteSelection} hitSlop={8} accessibilityRole="button" accessibilityLabel="Delete selected marks" style={styles.selBtn}>
-              <Feather name="trash-2" size={16} color="#FF6B63" />
-              <Text style={styles.selDelete}>Delete</Text>
-            </Pressable>
-            <Pressable onPress={() => setSelection([])} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear selection" style={styles.selBtn}>
-              <Feather name="x" size={18} color={TRAY.text} />
-            </Pressable>
-          </View>
-        ) : null}
-
-        {eraserRing && touch ? <View pointerEvents="none" style={[styles.ring, { left: touch.x - ERASE_REACH, top: touch.y - ERASE_REACH }]} /> : null}
-
-        {loupe && touch && preview.uri ? (
-          <Magnifier
-            uri={preview.uri}
-            shown={zoomed}
-            focus={touch}
-            diameter={LOUPE}
-            magnification={LOUPE_ZOOM}
-            box={box}
-            ring={mode === 'magic' || mode === 'cleanup' ? Math.max(1, brush.width * short) * view.z * lensScale(zoomed, LOUPE_ZOOM) : undefined}
-          />
-        ) : null}
-
-        {mode === 'text'
-          ? texts.map((t) => (
-              <TextFrame
-                key={t.id}
-                rect={frameFor(t)}
-                selected={t.id === selected}
-                onSelect={() => setSelected(t.id)}
-                onScale={(f) => patchText(t.id, { size: Math.min(0.2, Math.max(0.012, t.size * f)), w: Math.min(2.5, Math.max(0.05, t.w * f)) })}
-                onMove={(dx, dy) => patchText(t.id, { cx: clamp01(t.cx + dx / rect.w), cy: clamp01(t.cy + dy / rect.h) })}
-              />
-            ))
-          : null}
-
-        {preview.busy ? (
-          <View style={styles.busy} pointerEvents="none">
-            <ActivityIndicator color="#FFFFFF" />
-          </View>
-        ) : null}
-      </View>
+      </GestureDetector>
 
       {mode === 'markup' ? (
         <MarkupTray
@@ -798,6 +888,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   iconOn: { backgroundColor: 'rgba(94,155,245,0.35)' },
   stage: { flex: 1, marginHorizontal: space.sm, borderRadius: radius.md, backgroundColor: TRAY.stage, overflow: 'hidden', marginBottom: space.sm },
   overlay: { ...StyleSheet.absoluteFill },
+  overlayOrigin: { transformOrigin: '0 0' },
   zoomPill: { position: 'absolute', top: space.md, left: space.md, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, paddingVertical: space.xs + 2, borderRadius: radius.pill, backgroundColor: 'rgba(0,0,0,0.62)' },
   zoomPillText: { fontFamily: fonts.sansMedium, fontSize: 13, color: '#FFFFFF' },
   busy: { position: 'absolute', top: space.md, right: space.md, padding: space.sm, borderRadius: radius.pill, backgroundColor: 'rgba(0,0,0,0.62)' },

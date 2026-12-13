@@ -7,10 +7,12 @@ const LENS_MAX_PX = 4000
 const MIN_SPAN = 40
 
 function clamp(value: number, low: number, high: number): number {
+  'worklet'
   return Math.min(high, Math.max(low, value))
 }
 
 function toUnit(point: Point, rect: Rect): Point {
+  'worklet'
   return {
     x: rect.w > 0 ? (point.x - rect.x) / rect.w : 0.5,
     y: rect.h > 0 ? (point.y - rect.y) / rect.h : 0.5,
@@ -18,6 +20,7 @@ function toUnit(point: Point, rect: Rect): Point {
 }
 
 export function lensCenter(focus: Point, diameter: number, box: Size): Point {
+  'worklet'
   const r = diameter / 2
   const above = focus.y - r - LENS_GAP
   const y = above - r >= 0 ? above : focus.y + r + LENS_GAP
@@ -28,6 +31,7 @@ export function lensCenter(focus: Point, diameter: number, box: Size): Point {
 }
 
 export function lensScale(shown: Rect, magnification: number): number {
+  'worklet'
   if (shown.w <= 0) return 1
   return Math.max(1, Math.min(magnification, LENS_MAX_PX / shown.w))
 }
@@ -38,6 +42,7 @@ export function lensImage(
   diameter: number,
   magnification: number,
 ): { width: number; height: number; left: number; top: number } {
+  'worklet'
   const k = lensScale(shown, magnification)
   const width = shown.w * k
   const height = shown.h * k

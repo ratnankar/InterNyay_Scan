@@ -2,8 +2,9 @@ import { Feather } from '@expo/vector-icons'
 import Slider from '@react-native-community/slider'
 import { Canvas, Circle, DashPathEffect, Group, LinearGradient, Path, RoundedRect, SweepGradient, vec } from '@shopify/react-native-skia'
 import { type ComponentProps, type ReactNode, memo } from 'react'
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { PressScale } from '@/components/PressScale'
 import { MARKUP_COLORS, type ShapeId } from '@/imaging/marks'
 import { fonts } from '@/theme'
 import { tap } from '@/utils/haptics'
@@ -125,7 +126,7 @@ const RING = ['#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#00C7BE', '#007AFF', 
 
 function ColorDot({ color, top, onPress }: { color: string; top: number; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Colour and thickness" hitSlop={8} style={[styles.dot, { marginTop: top }]}>
+    <PressScale onPress={onPress} accessibilityRole="button" accessibilityLabel="Colour and thickness" hitSlop={8} style={[styles.dot, { marginTop: top }]}>
       <Canvas style={{ width: DOT, height: DOT }} pointerEvents="none">
         <Circle cx={DOT / 2} cy={DOT / 2} r={DOT / 2 - 2} style="stroke" strokeWidth={3}>
           <SweepGradient c={vec(DOT / 2, DOT / 2)} colors={RING} />
@@ -133,13 +134,13 @@ function ColorDot({ color, top, onPress }: { color: string; top: number; onPress
         <Circle cx={DOT / 2} cy={DOT / 2} r={DOT / 2 - 7} color={color} />
         <Circle cx={DOT / 2} cy={DOT / 2} r={DOT / 2 - 7} style="stroke" strokeWidth={1} color="rgba(255,255,255,0.18)" />
       </Canvas>
-    </Pressable>
+    </PressScale>
   )
 }
 
 const Tool = memo(function Tool({ tool, label, selected, color, w, onPress }: { tool: ToolId; label: string; selected: boolean; color: string; w: number; onPress: (t: ToolId) => void }) {
   return (
-    <Pressable
+    <PressScale
       onPress={() => {
         tap()
         onPress(tool)
@@ -150,7 +151,7 @@ const Tool = memo(function Tool({ tool, label, selected, color, w, onPress }: { 
       style={{ width: w, marginTop: selected ? 0 : Math.round(w * 0.2) }}
     >
       <ToolArt tool={tool} color={color} w={w} />
-    </Pressable>
+    </PressScale>
   )
 })
 
@@ -220,7 +221,7 @@ export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF
   return (
     <View style={[styles.wrap, { paddingBottom: insets.bottom }]}>
       {drawer ? (
-        <Pressable
+        <PressScale
           onPress={() => {
             tap()
             onToggleOpen?.()
@@ -232,14 +233,14 @@ export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF
           style={styles.handleHit}
         >
           <View style={styles.handle} />
-        </Pressable>
+        </PressScale>
       ) : null}
       {showTools && options && tool !== 'eraser' && tool !== 'lasso' ? (
         <View style={styles.pop}>
           {tool === 'shape' ? (
             <View style={styles.shapes}>
               {SHAPES.map((s) => (
-                <Pressable
+                <PressScale
                   key={s.id}
                   onPress={() => {
                     tap()
@@ -251,14 +252,14 @@ export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF
                   style={[styles.shapeBtn, shape === s.id && styles.shapeOn]}
                 >
                   <Feather name={s.icon} size={19} color={TRAY.text} />
-                </Pressable>
+                </PressScale>
               ))}
             </View>
           ) : null}
           {hasInk ? (
             <View style={styles.swatches}>
               {MARKUP_COLORS.map((c) => (
-                <Pressable
+                <PressScale
                   key={c}
                   onPress={() => {
                     tap()
@@ -324,19 +325,19 @@ export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF
 
       <View style={styles.bar}>
         {leftAction ?? (
-          <Pressable onPress={onCancel} hitSlop={12} accessibilityRole="button" accessibilityLabel="Cancel" style={styles.side}>
+          <PressScale onPress={onCancel} hitSlop={12} accessibilityRole="button" accessibilityLabel="Cancel" style={styles.side}>
             <Text style={styles.action}>Cancel</Text>
-          </Pressable>
+          </PressScale>
         )}
         <Text style={styles.title} accessibilityRole="header">
           {title}
         </Text>
-        <Pressable onPress={onDone} disabled={doneDisabled} hitSlop={12} accessibilityRole="button" accessibilityLabel={doneLabel} accessibilityState={{ disabled: !!doneDisabled }} style={[styles.side, styles.sideRight]}>
+        <PressScale onPress={onDone} disabled={doneDisabled} hitSlop={12} accessibilityRole="button" accessibilityLabel={doneLabel} accessibilityState={{ disabled: !!doneDisabled }} style={[styles.side, styles.sideRight]}>
           <View style={styles.doneRow}>
             {doneIcon ? <Feather name={doneIcon} size={17} color={doneDisabled ? 'rgba(255,255,255,0.28)' : TRAY.blue} /> : null}
             <Text style={[styles.action, styles.done, doneDisabled && styles.doneOff]}>{doneLabel}</Text>
           </View>
-        </Pressable>
+        </PressScale>
       </View>
     </View>
   )

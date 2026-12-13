@@ -153,9 +153,9 @@ export function Chip({
         {label}
       </Text>
       {active && onClear ? (
-        <Pressable onPress={onClear} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Clear ${label} filter`}>
+        <PressScale onPress={onClear} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Clear ${label} filter`}>
           <Feather name="x" size={14} color={colors.goldDeep} />
-        </Pressable>
+        </PressScale>
       ) : null}
     </PressScale>
   )
@@ -173,9 +173,9 @@ export function SectionTitle({ title, action, onAction }: { title: string; actio
     <View style={styles.sectionRow}>
       <Text style={type.heading}>{title}</Text>
       {action && onAction ? (
-        <Pressable onPress={onAction} hitSlop={12} accessibilityRole="button" accessibilityLabel={`${action} ${title}`}>
+        <PressScale onPress={onAction} hitSlop={12} accessibilityRole="button" accessibilityLabel={`${action} ${title}`}>
           <Text style={styles.sectionAction}>{action}</Text>
-        </Pressable>
+        </PressScale>
       ) : null}
     </View>
   )
@@ -290,9 +290,9 @@ export function Banner({
       <Feather name={tone === 'info' ? 'info' : 'alert-circle'} size={18} color={t.fg} style={styles.bannerIcon} />
       <Text style={[styles.bannerText, { color: t.fg }]}>{message}</Text>
       {action && onAction ? (
-        <Pressable onPress={onAction} hitSlop={10} accessibilityRole="button">
+        <PressScale onPress={onAction} hitSlop={10} accessibilityRole="button">
           <Text style={[styles.bannerAction, { color: t.fg }]}>{action}</Text>
-        </Pressable>
+        </PressScale>
       ) : null}
     </View>
   )
@@ -390,9 +390,9 @@ export function SearchBar({
         returnKeyType="search"
       />
       {value.length > 0 ? (
-        <Pressable onPress={() => onChangeText('')} hitSlop={12} accessibilityRole="button" accessibilityLabel="Clear search">
+        <PressScale onPress={() => onChangeText('')} hitSlop={12} accessibilityRole="button" accessibilityLabel="Clear search">
           <Feather name="x-circle" size={18} color={colors.inkFaint} />
-        </Pressable>
+        </PressScale>
       ) : null}
     </View>
   )

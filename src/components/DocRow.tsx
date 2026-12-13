@@ -1,6 +1,6 @@
 import { Feather } from '@expo/vector-icons'
 import { useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native'
 import type { Doc } from '@/api/types'
 import { PressScale } from '@/components/PressScale'
 import { previewDocument } from '@/pdf/documentPdf'
@@ -54,9 +54,9 @@ export function DocRow({ doc, onMore, context }: { doc: Doc; onMore: () => void;
           </Text>
         ) : null}
       </View>
-      <Pressable onPress={onMore} hitSlop={8} style={styles.more} accessibilityRole="button" accessibilityLabel={`More actions for ${doc.name}`}>
+      <PressScale onPress={onMore} hitSlop={8} style={styles.more} accessibilityRole="button" accessibilityLabel={`More actions for ${doc.name}`}>
         <Feather name="more-vertical" size={20} color={colors.inkFaint} />
-      </Pressable>
+      </PressScale>
     </PressScale>
   )
 }

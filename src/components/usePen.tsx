@@ -1,6 +1,7 @@
 import { Feather } from '@expo/vector-icons'
 import { useMemo, useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
+import { PressScale } from '@/components/PressScale'
 import type { ShapeId, StrokeKind } from '@/imaging/marks'
 import { tap } from '@/utils/haptics'
 import type { ToolId } from './MarkupTray'
@@ -60,7 +61,7 @@ export function usePen() {
 export function UndoRedo({ canUndo, canRedo, onUndo, onRedo }: { canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void }) {
   return (
     <View style={styles.row}>
-      <Pressable
+      <PressScale
         onPress={() => {
           tap()
           onUndo()
@@ -72,8 +73,8 @@ export function UndoRedo({ canUndo, canRedo, onUndo, onRedo }: { canUndo: boolea
         style={styles.btn}
       >
         <Feather name="corner-up-left" size={20} color={canUndo ? '#FFFFFF' : 'rgba(255,255,255,0.28)'} />
-      </Pressable>
-      <Pressable
+      </PressScale>
+      <PressScale
         onPress={() => {
           tap()
           onRedo()
@@ -85,7 +86,7 @@ export function UndoRedo({ canUndo, canRedo, onUndo, onRedo }: { canUndo: boolea
         style={styles.btn}
       >
         <Feather name="corner-up-right" size={20} color={canRedo ? '#FFFFFF' : 'rgba(255,255,255,0.28)'} />
-      </Pressable>
+      </PressScale>
     </View>
   )
 }

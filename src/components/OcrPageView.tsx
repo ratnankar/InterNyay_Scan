@@ -1,5 +1,7 @@
 import { memo, useEffect, useMemo, useRef } from 'react'
-import { ActivityIndicator, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native'
+import { GestureDetector, usePanGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler'
+import { PressScale } from '@/components/PressScale'
 import { type PickWord, nearestWord, rangeBetween, selectionExtent, wordAt } from '@/ocr/select'
 import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
 import { tap } from '@/utils/haptics'
@@ -26,7 +28,6 @@ const KNOB = 18
 const GAP = 6
 const HIT = 44
 const LONG_PRESS = 320
-const SLOP = 8
 
 // One page in the scrolling reader: the picture, a status while its text is being read, and (once
 // read) every word laid over it. Tap a word to pick it. Press and hold on a word, then drag, to pick
@@ -44,101 +45,90 @@ export const OcrPageView = memo(function OcrPageView({ width, height, uri, sourc
 
   const hit = (x: number, y: number) => wordAt(live.current.words, x / live.current.fit, y / live.current.fit, 6 / live.current.fit)
 
-  const responder = useMemo(() => {
-    let anchor = -1
-    let base = new Set<number>()
-    let startX = 0
-    let startY = 0
-    let picking = false
-    let moved = false
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const clear = () => {
-      if (timer) clearTimeout(timer)
-      timer = null
-    }
-    return PanResponder.create({
-      onStartShouldSetPanResponder: (e) => e.nativeEvent.touches.length === 1 && hit(e.nativeEvent.locationX, e.nativeEvent.locationY) >= 0,
-      // Until the press has turned into a selection the list may take the gesture and scroll.
-      onPanResponderTerminationRequest: () => !picking,
-      onPanResponderGrant: (e) => {
-        const { locationX: x, locationY: y } = e.nativeEvent
-        anchor = hit(x, y)
-        base = new Set(live.current.selected)
-        startX = x
-        startY = y
-        picking = false
-        moved = false
-        clear()
-        timer = setTimeout(() => {
-          timer = null
-          if (moved || anchor < 0) return
-          picking = true
-          tap()
-          live.current.onLock(true)
-          live.current.onChange(new Set([anchor]))
-        }, LONG_PRESS)
-      },
-      onPanResponderMove: (_e, g) => {
-        if (!picking) {
-          if (Math.hypot(g.dx, g.dy) > SLOP) {
-            moved = true
-            clear()
-          }
-          return
-        }
-        const idx = hit(startX + g.dx, startY + g.dy)
-        if (idx >= 0 && anchor >= 0) live.current.onChange(new Set(rangeBetween(anchor, idx)))
-      },
-      onPanResponderRelease: () => {
-        clear()
-        if (!picking && !moved && anchor >= 0) {
-          const next = new Set(base)
-          if (next.has(anchor)) next.delete(anchor)
-          else next.add(anchor)
-          live.current.onChange(next)
-        }
-        if (picking) live.current.onLock(false)
-        picking = false
-      },
-      onPanResponderTerminate: () => {
-        clear()
-        if (picking) live.current.onLock(false)
-        picking = false
-      },
-    })
-  }, [])
+  const touch = useRef({ anchor: -1, startX: 0, startY: 0, picking: false, onHandle: false })
 
-  const handles = useMemo(() => {
-    const make = (kind: 'start' | 'end') =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: (e) => e.nativeEvent.touches.length === 1,
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: () => {
-          const { words: ws, selected: sel, fit: f } = live.current
-          const ext = selectionExtent(sel, ws.length)
-          if (!ext) return
-          live.current.onLock(true)
-          const w = ws[kind === 'start' ? ext.lo : ext.hi]
-          grab.current = { fixed: kind === 'start' ? ext.hi : ext.lo, px: (kind === 'start' ? w.x : w.x + w.w) * f, py: (w.y + w.h / 2) * f }
-        },
-        onPanResponderMove: (_e, g) => {
-          const gr = grab.current
-          if (!gr) return
-          const { words: ws, fit: f } = live.current
-          const idx = nearestWord(ws, (gr.px + g.dx) / f, (gr.py + g.dy) / f)
-          if (idx >= 0) live.current.onChange(new Set(rangeBetween(gr.fixed, idx)))
-        },
-        onPanResponderRelease: () => {
-          grab.current = null
-          live.current.onLock(false)
-        },
-        onPanResponderTerminate: () => {
-          grab.current = null
-          live.current.onLock(false)
-        },
-      })
-    return { start: make('start'), end: make('end') }
-  }, [])
+  const pick = usePanGesture({
+    runOnJS: true,
+    activateAfterLongPress: LONG_PRESS,
+    onBegin: (e) => {
+      const t = touch.current
+      t.startX = e.x
+      t.startY = e.y
+      t.anchor = t.onHandle ? -1 : hit(e.x, e.y)
+      t.picking = false
+    },
+    onActivate: () => {
+      const t = touch.current
+      if (t.anchor < 0) return
+      t.picking = true
+      tap()
+      live.current.onLock(true)
+      live.current.onChange(new Set([t.anchor]))
+    },
+    onUpdate: (e) => {
+      const t = touch.current
+      if (!t.picking) return
+      const idx = hit(t.startX + e.translationX, t.startY + e.translationY)
+      if (idx >= 0) live.current.onChange(new Set(rangeBetween(t.anchor, idx)))
+    },
+    onFinalize: () => {
+      const t = touch.current
+      if (t.picking) live.current.onLock(false)
+      t.picking = false
+    },
+  })
+
+  const toggle = useTapGesture({
+    runOnJS: true,
+    maxDuration: LONG_PRESS - 20,
+    onActivate: (e) => {
+      const t = touch.current
+      if (t.onHandle) return
+      const idx = hit(e.x, e.y)
+      if (idx < 0) return
+      const next = new Set(live.current.selected)
+      if (next.has(idx)) next.delete(idx)
+      else next.add(idx)
+      live.current.onChange(next)
+    },
+  })
+
+  const page = useSimultaneousGestures(pick, toggle)
+
+  const handleConfig = (kind: 'start' | 'end') => ({
+    onBegin: () => {
+      touch.current.onHandle = true
+      const { words: ws, selected: sel, fit: f } = live.current
+      const ext = selectionExtent(sel, ws.length)
+      if (!ext) return
+      live.current.onLock(true)
+      const w = ws[kind === 'start' ? ext.lo : ext.hi]
+      grab.current = { fixed: kind === 'start' ? ext.hi : ext.lo, px: (kind === 'start' ? w.x : w.x + w.w) * f, py: (w.y + w.h / 2) * f }
+    },
+    onUpdate: (e: { translationX: number; translationY: number }) => {
+      const gr = grab.current
+      if (!gr) return
+      const { words: ws, fit: f } = live.current
+      const idx = nearestWord(ws, (gr.px + e.translationX) / f, (gr.py + e.translationY) / f)
+      if (idx >= 0) live.current.onChange(new Set(rangeBetween(gr.fixed, idx)))
+    },
+    onFinalize: () => {
+      grab.current = null
+      live.current.onLock(false)
+      setTimeout(() => {
+        touch.current.onHandle = false
+      }, 80)
+    },
+  })
+
+  const startHandle = usePanGesture({
+    runOnJS: true,
+    ...handleConfig('start'),
+  })
+  const endHandle = usePanGesture({
+    runOnJS: true,
+    ...handleConfig('end'),
+  })
 
   // A page that scrolls away mid-drag must not leave the list locked.
   useEffect(() => () => live.current.onLock(false), [])
@@ -166,31 +156,35 @@ export const OcrPageView = memo(function OcrPageView({ width, height, uri, sourc
       {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="stretch" pointerEvents="none" /> : null}
 
       {status === 'done' ? (
-        <View {...responder.panHandlers} style={StyleSheet.absoluteFill}>
-          {layer}
-          {first ? (
-            <View
-              {...handles.start.panHandlers}
-              accessibilityRole="adjustable"
-              accessibilityLabel="Start of selected text"
-              style={[styles.handle, { width: HIT, left: first.x * fit - HIT / 2, top: first.y * fit - KNOB - GAP, height: KNOB + GAP + firstH + GAP }]}
-            >
-              <View style={[styles.knob, { top: GAP, left: HIT / 2 - KNOB / 2 }]} />
-              <View style={[styles.bar, { left: HIT / 2 - 1.25, top: GAP + KNOB, height: firstH }]} />
-            </View>
-          ) : null}
-          {last ? (
-            <View
-              {...handles.end.panHandlers}
-              accessibilityRole="adjustable"
-              accessibilityLabel="End of selected text"
-              style={[styles.handle, { width: HIT, left: (last.x + last.w) * fit - HIT / 2, top: last.y * fit - GAP, height: GAP + lastH + KNOB + GAP }]}
-            >
-              <View style={[styles.bar, { left: HIT / 2 - 1.25, top: GAP, height: lastH }]} />
-              <View style={[styles.knob, { top: GAP + lastH, left: HIT / 2 - KNOB / 2 }]} />
-            </View>
-          ) : null}
-        </View>
+        <GestureDetector gesture={page}>
+          <View style={StyleSheet.absoluteFill}>
+            {layer}
+            {first ? (
+              <GestureDetector gesture={startHandle}>
+                <View
+                  accessibilityRole="adjustable"
+                  accessibilityLabel="Start of selected text"
+                  style={[styles.handle, { width: HIT, left: first.x * fit - HIT / 2, top: first.y * fit - KNOB - GAP, height: KNOB + GAP + firstH + GAP }]}
+                >
+                  <View style={[styles.knob, { top: GAP, left: HIT / 2 - KNOB / 2 }]} />
+                  <View style={[styles.bar, { left: HIT / 2 - 1.25, top: GAP + KNOB, height: firstH }]} />
+                </View>
+              </GestureDetector>
+            ) : null}
+            {last ? (
+              <GestureDetector gesture={endHandle}>
+                <View
+                  accessibilityRole="adjustable"
+                  accessibilityLabel="End of selected text"
+                  style={[styles.handle, { width: HIT, left: (last.x + last.w) * fit - HIT / 2, top: last.y * fit - GAP, height: GAP + lastH + KNOB + GAP }]}
+                >
+                  <View style={[styles.bar, { left: HIT / 2 - 1.25, top: GAP, height: lastH }]} />
+                  <View style={[styles.knob, { top: GAP + lastH, left: HIT / 2 - KNOB / 2 }]} />
+                </View>
+              </GestureDetector>
+            ) : null}
+          </View>
+        </GestureDetector>
       ) : null}
 
       {status === 'loading' || status === 'reading' ? (
@@ -208,9 +202,9 @@ export const OcrPageView = memo(function OcrPageView({ width, height, uri, sourc
       {status === 'error' ? (
         <View style={styles.center}>
           <Text style={styles.errorText}>{`This page could not be read. ${message}`}</Text>
-          <Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel="Try this page again" style={styles.retry}>
+          <PressScale onPress={onRetry} accessibilityRole="button" accessibilityLabel="Try this page again" style={styles.retry}>
             <Text style={styles.retryText}>Try again</Text>
-          </Pressable>
+          </PressScale>
         </View>
       ) : null}
     </View>

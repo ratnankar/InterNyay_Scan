@@ -2,7 +2,7 @@ import { userMessage } from '@/utils/errors'
 import { AntDesign, Feather } from '@expo/vector-icons'
 import { StatusBar } from 'expo-status-bar'
 import { useRef, useState } from 'react'
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { AccountType } from '@/api/endpoints'
 import { getGoogleIdToken, googleAvailable } from '@/auth/google'
 import { PressScale } from '@/components/PressScale'
@@ -123,7 +123,7 @@ export default function Login() {
                 returnKeyType="go"
                 onSubmitEditing={() => void submit()}
                 right={
-                  <Pressable
+                  <PressScale
                     onPress={() => setShow((v) => !v)}
                     hitSlop={10}
                     accessibilityRole="button"
@@ -131,7 +131,7 @@ export default function Login() {
                     style={styles.eye}
                   >
                     <Feather name={show ? 'eye-off' : 'eye'} size={20} color={colors.inkSoft} />
-                  </Pressable>
+                  </PressScale>
                 }
               />
               <Button label="Sign in" onPress={() => void submit()} loading={busy} disabled={googleBusy} />

@@ -4,12 +4,14 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { File } from 'expo-file-system'
 import * as Print from 'expo-print'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Animated, BackHandler, Image, PanResponder, Pressable, StyleSheet, Text, View, type ViewInstance, useWindowDimensions } from 'react-native'
-import Reanimated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
+import { ActivityIndicator, Alert, BackHandler, Image, StyleSheet, Text, View, type ViewInstance, useWindowDimensions } from 'react-native'
+import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures } from 'react-native-gesture-handler'
+import Reanimated, { Easing, type SharedValue, useAnimatedStyle, useDerivedValue, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import PdfThumbnail, { PdfThumbnailErrorCodes } from 'react-native-pdf-thumbnail'
+import { PressScale } from '@/components/PressScale'
 import { MarkupTray } from '@/components/MarkupTray'
-import { Canvas, StrokeEl, liveStyle } from '@/components/StrokeEl'
+import { Canvas, LiveInk, LiveShapes, StrokeEl, liveStyle } from '@/components/StrokeEl'
 import { SwapImage } from '@/components/SwapImage'
 import { EmptyState, Header, Screen } from '@/components/ui'
 import { UndoRedo, usePen, type Pen } from '@/components/usePen'
@@ -37,8 +39,8 @@ const ERASE_REACH = 14
 const ERASE_MARK = 'rgba(255,59,48,0.55)'
 
 // What is being drawn on one page right now, in that page's own points.
-type Ink = { live: number[]; shape: number[][]; erasing: number[]; touch: { x: number; y: number } | null }
-const NO_INK: Ink = { live: [], shape: [], erasing: [], touch: null }
+type Ink = { erasing: number[]; touch: { x: number; y: number } | null }
+const NO_INK: Ink = { erasing: [], touch: null }
 type Pending = { page: number; n: number; stroke: Stroke }
 
 type PageProps = {
@@ -51,13 +53,16 @@ type PageProps = {
   h: number
   editPage: EditPage | undefined
   ink: Ink
+  liveInk: SharedValue<number[]>
+  liveShape: SharedValue<number[][]>
+  livePage: SharedValue<number>
   pen: Pen
   pending: Pending[]
 }
 
 // One page of the document: its picture, the same picture with the person's marks drawn in once any exist,
 // and what is being drawn right now on top.
-const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, h, editPage, ink, pen, pending }: PageProps) {
+const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, h, editPage, ink, liveInk, liveShape, livePage, pen, pending }: PageProps) {
   const styles = useStyles(makeStyles)
   const marked = !!editPage && (editPage.strokes.length > 0 || editPage.texts.length > 0)
   const preview = usePreview(near && marked ? editPage : undefined, 1800, 60, 'viewer')
@@ -67,7 +72,8 @@ const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, 
   const short = shortEdge(cw, ch)
   const toPx = (pts: number[]) => pts.map((v, j) => (j % 2 === 0 ? v * cw : v * ch))
   const own = pending.filter((p) => p.page === index && p.n > shown && !!editPage && editPage.strokes.includes(p.stroke))
-  const live: Stroke | null = ink.live.length >= 2 ? { kind: pen.brush.kind, color: pen.brush.color, width: pen.brush.width, points: ink.live } : null
+  const ownInk = useDerivedValue(() => (livePage.get() === index ? liveInk.get() : []))
+  const ownShape = useDerivedValue(() => (livePage.get() === index ? liveShape.get() : []))
   return (
     <View style={[styles.pageWrap, { top, width: w + 2, height: h }]} accessibilityLabel={`Page ${index + 1} of ${count}`}>
       {/* Only the pages near the one on screen hold their picture, to save memory. */}
@@ -78,10 +84,8 @@ const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, 
           {own.map((o, i) => (
             <StrokeEl key={`p${i}`} px={toPx(o.stroke.points)} size={Math.max(1, o.stroke.width * short)} {...liveStyle(o.stroke.kind, o.stroke.color)} />
           ))}
-          {live ? <StrokeEl px={ink.live} size={Math.max(1, live.width * short)} {...liveStyle(live.kind, live.color)} /> : null}
-          {ink.shape.map((path, i) => (
-            <StrokeEl key={`s${i}`} px={path} size={Math.max(1, pen.brush.width * short)} {...liveStyle(pen.brush.kind, pen.brush.color)} />
-          ))}
+          <LiveInk points={ownInk} size={Math.max(1, pen.brush.width * short)} {...liveStyle(pen.brush.kind, pen.brush.color)} />
+          <LiveShapes shapes={ownShape} size={Math.max(1, pen.brush.width * short)} {...liveStyle(pen.brush.kind, pen.brush.color)} />
           {editPage
             ? ink.erasing.map((i) =>
                 editPage.strokes[i] ? <StrokeEl key={`e${i}`} px={toPx(editPage.strokes[i].points)} size={Math.max(1, editPage.strokes[i].width * short) + 6} color={ERASE_MARK} opacity={1} /> : null,
@@ -103,7 +107,10 @@ export default function PdfViewer() {
   const [done, setDone] = useState(false)
   // Where the document sits: screen = (x, y) + scale * layout. Moving it never re-lays out the pages.
   const cam = useRef({ x: 0, y: 0, s: 1 })
-  const anim = useRef({ x: new Animated.Value(0), y: new Animated.Value(0), s: new Animated.Value(1) }).current
+  const camX = useSharedValue(0)
+  const camY = useSharedValue(0)
+  const camS = useSharedValue(1)
+  const camStyle = useAnimatedStyle(() => ({ transform: [{ translateX: camX.get() }, { translateY: camY.get() }, { scale: camS.get() }] }))
   const box = useRef<ViewInstance>(null)
   const view = useRef({ left: 0, top: 0, w: 0, h: 0 })
   const tops = useRef<{ top: number; height: number }[]>([])
@@ -127,6 +134,9 @@ export default function PdfViewer() {
   const editPages = mine ? marks : []
   const marked = editPages.filter((p) => p.strokes.length > 0 || p.texts.length > 0).length
   const [ink, setInk] = useState<{ page: number; ink: Ink }>({ page: -1, ink: NO_INK })
+  const liveInk = useSharedValue<number[]>([])
+  const liveShape = useSharedValue<number[][]>([])
+  const livePage = useSharedValue(-1)
   const [pending, setPending] = useState<Pending[]>([])
   const env = useRef({ editing, pen, pageWidth: 0, uri })
 
@@ -223,15 +233,15 @@ export default function PdfViewer() {
       y: tall <= h ? (h - tall) / 2 : Math.min(0, Math.max(h - tall, y)),
     }
     cam.current = next
-    anim.x.setValue(next.x)
-    anim.y.setValue(next.y)
-    anim.s.setValue(next.s)
+    camX.set(next.x)
+    camY.set(next.y)
+    camS.set(next.s)
     const middle = (h / 2 - next.y) / s
     let page = tops.current.findIndex((t) => middle < t.top + t.height + space.md)
     if (page < 0) page = Math.max(0, tops.current.length - 1)
     const percent = Math.round(s * 100)
     setHud((cur) => (cur.page === page && cur.percent === percent ? cur : { page, percent }))
-  }, [anim])
+  }, [camX, camY, camS])
 
   const stop = useCallback(() => cancelAnimationFrame(frame.current), [])
   useEffect(() => stop, [stop])
@@ -269,15 +279,6 @@ export default function PdfViewer() {
     let start = { cx: 0, cy: 0, d: 1, x: 0, y: 0, s: 1 }
     type Draw = { page: number; action: 'free' | 'eraser' | 'shape'; points: number[]; start: { x: number; y: number }; last: { x: number; y: number }; erased: Set<number> }
     let draw: Draw | null = null
-    const read = (t: readonly { pageX: number; pageY: number }[]) => {
-      const a = t[0]
-      const b = t[1] ?? t[0]
-      return {
-        cx: (a.pageX + b.pageX) / 2 - view.current.left,
-        cy: (a.pageY + b.pageY) / 2 - view.current.top,
-        d: Math.max(1, Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY)),
-      }
-    }
 
     // ---- where a touch lands on the pages ----
     const pagePoint = (i: number, sx: number, sy: number, inside: boolean) => {
@@ -332,20 +333,20 @@ export default function PdfViewer() {
     const show = (d: Draw, touch: { x: number; y: number } | null, patch: Partial<Ink>) => setInk({ page: d.page, ink: { ...NO_INK, touch, ...patch } })
     const clear = () => {
       draw = null
+      liveInk.set([])
+      liveShape.set([])
+      livePage.set(-1)
       setInk((cur) => (cur.page === -1 ? cur : { page: -1, ink: NO_INK }))
     }
 
-    return PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (e) => {
+    return {
+      begin: (x: number, y: number, pointers: number) => {
         stop()
         fingers = 0
         draw = null
-        const t = e.nativeEvent.touches
-        if (!env.current.editing || t.length !== 1) return
-        const sx = t[0].pageX - view.current.left
-        const sy = t[0].pageY - view.current.top
+        if (!env.current.editing || pointers !== 1) return
+        const sx = x - view.current.left
+        const sy = y - view.current.top
         const i = pageAt(sy)
         const p = i === null ? null : pagePoint(i, sx, sy, true)
         if (i === null || !p || !model(i)) return
@@ -353,40 +354,49 @@ export default function PdfViewer() {
         const d: Draw = { page: i, action: tool === 'eraser' ? 'eraser' : tool === 'shape' ? 'shape' : 'free', points: [p.x, p.y], start: p, last: p, erased: new Set() }
         draw = d
         const touch = { x: sx, y: sy }
-        if (d.action === 'free') show(d, touch, { live: px(i, p) })
-        else if (d.action === 'eraser') {
+        if (d.action === 'free') {
+          liveInk.set(px(i, p))
+          livePage.set(i)
+        } else if (d.action === 'eraser') {
           show(d, touch, {})
           eraseTo(d, p, p)
-        } else show(d, touch, { shape: shapeAt(d, p).map((path) => stagePath(i, path)) })
+        } else {
+          show(d, touch, {})
+          liveShape.set(shapeAt(d, p).map((path) => stagePath(i, path)))
+          livePage.set(i)
+        }
       },
-      onPanResponderMove: (e) => {
-        const t = e.nativeEvent.touches
-        if (t.length === 0) return
+      update: (x: number, y: number, pointers: number, zoom: number) => {
+        if (pointers === 0) return
         if (draw) {
-          if (t.length >= 2) {
+          if (pointers >= 2) {
             clear()
             fingers = 0
           } else {
             const d = draw
-            const sx = t[0].pageX - view.current.left
-            const sy = t[0].pageY - view.current.top
+            const sx = x - view.current.left
+            const sy = y - view.current.top
             const p = pagePoint(d.page, sx, sy, false)
             if (!p) return
             const touch = { x: sx, y: sy }
             if (d.action === 'free') {
               d.points.push(p.x, p.y)
-              setInk((cur) => ({ page: d.page, ink: { ...NO_INK, touch, live: [...cur.ink.live, ...px(d.page, p)] } }))
+              const q = px(d.page, p)
+              liveInk.modify((cur) => {
+                'worklet'
+                cur.push(q[0], q[1])
+                return cur
+              })
             } else if (d.action === 'eraser') {
               eraseTo(d, d.last, p)
               setInk((cur) => ({ page: d.page, ink: { ...cur.ink, touch } }))
-            } else show(d, touch, { shape: shapeAt(d, p).map((path) => stagePath(d.page, path)) })
+            } else liveShape.set(shapeAt(d, p).map((path) => stagePath(d.page, path)))
             d.last = p
             return
           }
         }
-        const now = read(t)
-        const count = Math.min(2, t.length)
-        // Adding or lifting a finger starts again from where the page is, so it never jumps.
+        const now = { cx: x - view.current.left, cy: y - view.current.top, d: zoom }
+        const count = Math.min(2, pointers)
         if (count !== fingers) {
           fingers = count
           start = { ...now, ...cam.current }
@@ -395,7 +405,7 @@ export default function PdfViewer() {
         const s = count === 2 ? clampZoom(start.s * (now.d / start.d)) : start.s
         move(now.cx - ((start.cx - start.x) / start.s) * s, now.cy - ((start.cy - start.y) / start.s) * s, s)
       },
-      onPanResponderRelease: (_e, g) => {
+      end: (vx: number, vy: number) => {
         const d = draw
         if (d) {
           clear()
@@ -420,11 +430,45 @@ export default function PdfViewer() {
           }
           return
         }
-        if (fingers === 1) fling(g.vx, g.vy)
+        if (fingers === 1) fling(vx, vy)
       },
-      onPanResponderTerminate: () => clear(),
-    })
+      cancel: () => clear(),
+    }
   }, [move, stop, fling])
+
+  const zoomNow = useRef(1)
+  const lastSpeed = useRef({ x: 0, y: 0 })
+
+  const dragPage = usePanGesture({
+    runOnJS: true,
+    minDistance: 0,
+    averageTouches: true,
+    onBegin: (e) => gesture.begin(e.absoluteX, e.absoluteY, e.numberOfPointers),
+    onUpdate: (e) => gesture.update(e.absoluteX, e.absoluteY, e.numberOfPointers, zoomNow.current),
+    onDeactivate: (e) => {
+      lastSpeed.current = { x: e.velocityX / 1000, y: e.velocityY / 1000 }
+    },
+    onFinalize: (e) => {
+      const v = e.canceled ? { x: 0, y: 0 } : lastSpeed.current
+      lastSpeed.current = { x: 0, y: 0 }
+      gesture.end(v.x, v.y)
+    },
+  })
+
+  const pinchPage = usePinchGesture({
+    runOnJS: true,
+    onActivate: () => {
+      zoomNow.current = 1
+    },
+    onUpdate: (e) => {
+      zoomNow.current = e.scale
+    },
+    onFinalize: () => {
+      zoomNow.current = 1
+    },
+  })
+
+  const touchPage = useSimultaneousGestures(dragPage, pinchPage)
 
   const onLayout = () => {
     box.current?.measureInWindow((left, top, w, h) => {
@@ -499,15 +543,15 @@ export default function PdfViewer() {
         onBack={leave}
         right={
           <View style={styles.actions}>
-            <Pressable onPress={readText} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Read text (OCR)">
+            <PressScale onPress={readText} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Read text (OCR)">
               <Text style={styles.ocr}>OCR</Text>
-            </Pressable>
+            </PressScale>
             {marked > 0 && !trayOn ? (
-              <Pressable onPress={() => void saveCopy()} disabled={saving} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Save a copy with your marks">
+              <PressScale onPress={() => void saveCopy()} disabled={saving} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Save a copy with your marks">
                 {saving ? <ActivityIndicator color={colors.ink} /> : <Feather name="download" size={22} color={colors.ink} />}
-              </Pressable>
+              </PressScale>
             ) : null}
-            <Pressable
+            <PressScale
               onPress={toggleEdit}
               style={[styles.iconBtn, editing && styles.iconOn]}
               accessibilityRole="button"
@@ -515,13 +559,13 @@ export default function PdfViewer() {
               accessibilityState={{ selected: editing }}
             >
               <Feather name="edit-3" size={22} color={editing ? colors.white : colors.ink} />
-            </Pressable>
-            <Pressable onPress={() => void print()} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Print">
+            </PressScale>
+            <PressScale onPress={() => void print()} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Print">
               <Feather name="printer" size={22} color={colors.ink} />
-            </Pressable>
-            <Pressable onPress={() => void share()} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Share or save PDF">
+            </PressScale>
+            <PressScale onPress={() => void share()} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Share or save PDF">
               <Feather name="share-2" size={22} color={colors.ink} />
-            </Pressable>
+            </PressScale>
           </View>
         }
       />
@@ -534,26 +578,31 @@ export default function PdfViewer() {
         </View>
       ) : (
         <>
-          <View ref={box} style={styles.viewport} onLayout={onLayout} {...gesture.panHandlers}>
-            <Animated.View style={[styles.sheet, { width, height: total.current, transform: [{ translateX: anim.x }, { translateY: anim.y }, { scale: anim.s }] }]}>
-              {pages.map((item, index) => (
-                <ViewerPage
-                  key={`${index}-${item.uri}`}
-                  item={item}
-                  index={index}
-                  count={pages.length}
-                  near={Math.abs(index - hud.page) <= 2}
-                  top={tops.current[index].top}
-                  w={pageWidth}
-                  h={tops.current[index].height}
-                  editPage={editPages[index]}
-                  ink={ink.page === index ? ink.ink : NO_INK}
-                  pen={pen}
-                  pending={pending}
-                />
-              ))}
-            </Animated.View>
-          </View>
+            <GestureDetector gesture={touchPage}>
+  <View ref={box} style={styles.viewport} onLayout={onLayout}>
+              <Reanimated.View style={[styles.sheet, { width, height: total.current }, camStyle]}>
+                {pages.map((item, index) => (
+                  <ViewerPage
+                    key={`${index}-${item.uri}`}
+                    item={item}
+                    index={index}
+                    count={pages.length}
+                    near={Math.abs(index - hud.page) <= 2}
+                    top={tops.current[index].top}
+                    w={pageWidth}
+                    h={tops.current[index].height}
+                    editPage={editPages[index]}
+                    ink={ink.page === index ? ink.ink : NO_INK}
+                    liveInk={liveInk}
+                    liveShape={liveShape}
+                    livePage={livePage}
+                    pen={pen}
+                    pending={pending}
+                  />
+                ))}
+              </Reanimated.View>
+            </View>
+            </GestureDetector>
         </>
       )}
       {trayOn ? (
@@ -572,7 +621,7 @@ export default function PdfViewer() {
         </Reanimated.View>
       ) : pages !== null && pages.length > 0 ? (
         <View style={styles.zoomBar}>
-            <Pressable
+            <PressScale
               onPress={() => zoomTo(cam.current.s / STEP)}
               disabled={hud.percent <= MIN_ZOOM * 100}
               style={[styles.zoomBtn, hud.percent <= MIN_ZOOM * 100 && styles.off]}
@@ -580,9 +629,9 @@ export default function PdfViewer() {
               accessibilityLabel="Zoom out"
             >
               <Feather name="zoom-out" size={22} color={colors.ink} />
-            </Pressable>
+            </PressScale>
             <Text style={styles.zoomText}>{`Page ${hud.page + 1} of ${count}  ·  ${hud.percent}%`}</Text>
-            <Pressable
+            <PressScale
               onPress={() => zoomTo(cam.current.s * STEP)}
               disabled={hud.percent >= MAX_ZOOM * 100}
               style={[styles.zoomBtn, hud.percent >= MAX_ZOOM * 100 && styles.off]}
@@ -590,7 +639,7 @@ export default function PdfViewer() {
               accessibilityLabel="Zoom in"
             >
               <Feather name="zoom-in" size={22} color={colors.ink} />
-            </Pressable>
+            </PressScale>
           </View>
       ) : null}
     </Screen>

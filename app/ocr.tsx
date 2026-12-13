@@ -4,7 +4,8 @@ import * as Clipboard from 'expo-clipboard'
 import { File } from 'expo-file-system'
 import { router, useLocalSearchParams } from 'expo-router'
 import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Pressable, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, FlatList, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { PressScale } from '@/components/PressScale'
 import { OcrPageView, type PageStatus } from '@/components/OcrPageView'
 import { Banner, Button, Header, Screen } from '@/components/ui'
 import { orientedSize } from '@/imaging/marks'
@@ -309,9 +310,9 @@ export default function OcrScreen() {
         <View style={styles.caption}>
           <Text style={styles.captionText}>{items.length > 1 ? `Page ${index + 1} of ${items.length}` : 'Page 1'}</Text>
           {st.status === 'done' && st.result && st.result.words.length > 0 ? (
-            <Pressable onPress={() => pageSelect(index)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Select all text on page ${index + 1}`}>
+            <PressScale onPress={() => pageSelect(index)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Select all text on page ${index + 1}`}>
               <Text style={styles.captionLink}>{`Select all · ${wordCount(st.result.text)} words`}</Text>
-            </Pressable>
+            </PressScale>
           ) : null}
         </View>
       </View>
@@ -392,9 +393,9 @@ export default function OcrScreen() {
             </Text>
             <View style={styles.flex} />
             {selection && selection.picked.size > 0 ? (
-              <Pressable onPress={() => setSelection(null)} style={styles.link} accessibilityRole="button" accessibilityLabel="Clear selection">
+              <PressScale onPress={() => setSelection(null)} style={styles.link} accessibilityRole="button" accessibilityLabel="Clear selection">
                 <Text style={styles.linkText}>{`Clear (${selection.picked.size})`}</Text>
-              </Pressable>
+              </PressScale>
             ) : null}
             <ZoomButton icon="zoom-out" label="Zoom out" disabled={zoomAt <= 0} onPress={() => zoomBy(-1)} />
             <Text style={styles.zoomText}>{`${Math.round(zoom * 100)}%`}</Text>
@@ -425,7 +426,7 @@ function ZoomButton({ icon, label, disabled, onPress }: { icon: ComponentProps<t
   const { colors } = useTheme()
   const styles = useStyles(makeStyles)
   return (
-    <Pressable
+    <PressScale
       onPress={() => {
         tap()
         onPress()
@@ -437,7 +438,7 @@ function ZoomButton({ icon, label, disabled, onPress }: { icon: ComponentProps<t
       style={[styles.zoomBtn, disabled && styles.off]}
     >
       <Feather name={icon} size={21} color={colors.ink} />
-    </Pressable>
+    </PressScale>
   )
 }
 

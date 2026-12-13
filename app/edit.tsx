@@ -3,7 +3,7 @@ import { Feather, MaterialCommunityIcons } from '@expo/vector-icons'
 import Slider from '@react-native-community/slider'
 import { router, useNavigation } from 'expo-router'
 import { useEffect, useState, type ComponentProps } from 'react'
-import { ActivityIndicator, Alert, FlatList, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
+import { ActivityIndicator, Alert, FlatList, Image, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import { ActionSheet, type ActionItem } from '@/components/Sheet'
 import { FilterStrip } from '@/components/FilterStrip'
 import { PressScale } from '@/components/PressScale'
@@ -34,12 +34,12 @@ function Thumb({ page, index, selected, onPress }: { page: EditPage; index: numb
   const styles = useStyles(makeStyles)
   const preview = usePreview(page, 260, 40)
   return (
-    <Pressable onPress={onPress} style={[styles.thumb, selected && styles.thumbSelected]} accessibilityLabel={`Page ${index + 1}`} accessibilityState={{ selected }}>
+    <PressScale onPress={onPress} style={[styles.thumb, selected && styles.thumbSelected]} accessibilityLabel={`Page ${index + 1}`} accessibilityState={{ selected }}>
       {preview.uri ? <Image source={{ uri: preview.uri }} style={styles.thumbImage} resizeMode="cover" /> : <View style={styles.thumbImage} />}
       <View style={styles.thumbBadge}>
         <Text style={styles.thumbBadgeText}>{index + 1}</Text>
       </View>
-    </Pressable>
+    </PressScale>
   )
 }
 
@@ -263,12 +263,12 @@ export default function Edit() {
           renderItem={({ item, index: i }) => <Thumb page={item} index={i} selected={item.id === page.id} onPress={() => select(item.id)} />}
         />
         <View style={styles.move}>
-          <Pressable onPress={() => movePage(page.id, -1)} disabled={index === 0} style={styles.moveBtn} accessibilityRole="button" accessibilityLabel="Move page earlier">
+          <PressScale onPress={() => movePage(page.id, -1)} disabled={index === 0} style={styles.moveBtn} accessibilityRole="button" accessibilityLabel="Move page earlier">
             <Feather name="arrow-left" size={22} color={index === 0 ? colors.line : colors.ink} />
-          </Pressable>
-          <Pressable onPress={() => movePage(page.id, 1)} disabled={index === pages.length - 1} style={styles.moveBtn} accessibilityRole="button" accessibilityLabel="Move page later">
+          </PressScale>
+          <PressScale onPress={() => movePage(page.id, 1)} disabled={index === pages.length - 1} style={styles.moveBtn} accessibilityRole="button" accessibilityLabel="Move page later">
             <Feather name="arrow-right" size={22} color={index === pages.length - 1 ? colors.line : colors.ink} />
-          </Pressable>
+          </PressScale>
         </View>
       </View>
 

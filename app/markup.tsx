@@ -2,9 +2,12 @@ import { userMessage } from '@/utils/errors'
 import { Feather } from '@expo/vector-icons'
 import { router, useLocalSearchParams } from 'expo-router'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, BackHandler, FlatList, PanResponder, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View, type ViewInstance, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Alert, BackHandler, FlatList, ScrollView, type ScrollViewInstance, StyleSheet, Text, View, type ViewInstance, useWindowDimensions } from 'react-native'
+import { PressScale } from '@/components/PressScale'
 import { MarkupTray, type ToolId } from '@/components/MarkupTray'
-import { Canvas, StrokeEl, liveStyle } from '@/components/StrokeEl'
+import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures } from 'react-native-gesture-handler'
+import { useSharedValue } from 'react-native-reanimated'
+import { Canvas, LiveInk, LiveShapes, StrokeEl, liveStyle } from '@/components/StrokeEl'
 import { SwapImage } from '@/components/SwapImage'
 import { Banner, Header, Screen } from '@/components/ui'
 import { clamp01, isDrawn, orientedSize, shapePaths, shortEdge, simplifyPoints, strokeNear, type ShapeId, type Stroke, type StrokeKind } from '@/imaging/marks'
@@ -54,11 +57,12 @@ type CardProps = {
   onCommit: (id: string, strokes: Stroke[]) => void
   // Two fingers on a page: pinch to zoom, drag to move. (d = distance between them; x, y = their midpoint on screen.)
   onPinch: (phase: 'start' | 'move', d: number, x: number, y: number) => void
+  onTouching: (on: boolean) => void
 }
 
 // One page of the document, always ready to draw on: one finger draws, two fingers zoom and move the
 // document (and one finger scrolls from anywhere outside the pages).
-const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, onCommit, onPinch }: CardProps) {
+const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, onCommit, onPinch, onTouching }: CardProps) {
   const styles = useStyles(makeStyles)
   const { colors } = useTheme()
   const size = orientedSize(page)
@@ -67,8 +71,8 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
   const preview = usePreview(page, edge, 60, 'markup-list')
   const marks = page.strokes.length + page.texts.length
 
-  const [live, setLive] = useState<number[]>([])
-  const [liveShape, setLiveShape] = useState<number[][]>([])
+  const live = useSharedValue<number[]>([])
+  const liveShape = useSharedValue<number[][]>([])
   const [erasing, setErasing] = useState<number[]>([])
   const [touch, setTouch] = useState<{ x: number; y: number } | null>(null)
   const [pending, setPending] = useState<{ n: number; stroke: Stroke }[]>([])
@@ -83,7 +87,7 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
   state.current = { page, pen, width, height, content: size, onCommit, onPinch }
   const addPending = useRef((n: number, added: Stroke[]) => setPending((p) => [...p, ...added.map((stroke) => ({ n, stroke }))]))
 
-  const responder = useMemo(() => {
+  const engine = useMemo(() => {
     let origin = { x: 0, y: 0 }
     let points: number[] = []
     let action: 'free' | 'eraser' | 'shape' = 'free'
@@ -91,8 +95,8 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
     let last = { x: 0, y: 0 }
     let erased = new Set<number>()
     let scrolling = false
+    let moved = false
 
-    const canDraw = () => true
     const toNorm = (dx: number, dy: number) => {
       const { width: w, height: h } = state.current
       return { x: clamp01((origin.x + dx) / w), y: clamp01((origin.y + dy) / h) }
@@ -120,74 +124,60 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
     const clear = () => {
       points = []
       erased = new Set()
-      setLive([])
-      setLiveShape([])
+      live.set([])
+      liveShape.set([])
       setErasing([])
       setTouch(null)
     }
-    const pair = (t: readonly { pageX: number; pageY: number }[]) => ({ d: Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY), x: (t[0].pageX + t[1].pageX) / 2, y: (t[0].pageY + t[1].pageY) / 2 })
 
-    return PanResponder.create({
-      onStartShouldSetPanResponder: canDraw,
-      onMoveShouldSetPanResponder: canDraw,
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (e) => {
-        const touches = e.nativeEvent.touches
+    return {
+      begin: (x: number, y: number) => {
         scrolling = false
+        moved = false
         points = []
         erased = new Set()
-        if (touches.length >= 2) {
-          scrolling = true
-          const m = pair(touches)
-          state.current.onPinch('start', m.d, m.x, m.y)
-          return
-        }
-        const t = touches[0] ?? e.nativeEvent
-        origin = { x: t.locationX, y: t.locationY }
+        origin = { x, y }
         const p = toNorm(0, 0)
         start = p
         last = p
-        setTouch(origin)
         const tool = state.current.pen.tool
         action = tool === 'eraser' ? 'eraser' : tool === 'shape' ? 'shape' : 'free'
+        if (action === 'eraser') setTouch(origin)
         if (action === 'free') {
           points = [p.x, p.y]
-          setLive(px(p))
+          live.set(px(p))
         } else if (action === 'eraser') eraseTo(p, p)
-        else setLiveShape(shapeAt(p, p).map(stagePath))
+        else liveShape.set(shapeAt(p, p).map(stagePath))
       },
-      onPanResponderMove: (e, g) => {
-        const touches = e.nativeEvent.touches
-        if (touches.length >= 2) {
-          if (!scrolling) {
-            scrolling = true
-            clear()
-            const m = pair(touches)
-            state.current.onPinch('start', m.d, m.x, m.y)
-            return
-          }
-          const m = pair(touches)
-          state.current.onPinch('move', m.d, m.x, m.y)
-          return
-        }
+      move: (dx: number, dy: number) => {
         if (scrolling) return
-        setTouch({ x: origin.x + g.dx, y: origin.y + g.dy })
-        const p = toNorm(g.dx, g.dy)
+        moved = true
+        if (action === 'eraser') setTouch({ x: origin.x + dx, y: origin.y + dy })
+        const p = toNorm(dx, dy)
         if (action === 'free') {
           if (points.length === 0) return
           points.push(p.x, p.y)
           const q = px(p)
-          setLive((cur) => [...cur, q[0], q[1]])
+          live.modify((cur) => {
+            'worklet'
+            cur.push(q[0], q[1])
+            return cur
+          })
         } else if (action === 'eraser') eraseTo(last, p)
-        else setLiveShape(shapeAt(start, p).map(stagePath))
+        else liveShape.set(shapeAt(start, p).map(stagePath))
         last = p
       },
-      onPanResponderRelease: () => {
+      abandon: () => {
+        scrolling = true
+        clear()
+      },
+      end: (canceled: boolean) => {
         const cur = state.current
-        const done = { action, points, erased, start, last, wasScrolling: scrolling }
+        const done = { action, points, erased, start, last, dropped: scrolling || (canceled && moved) }
         clear()
         scrolling = false
-        if (done.wasScrolling) return
+        moved = false
+        if (done.dropped) return
         const next = cur.page.rev + 1
         if (done.action === 'free') {
           if (done.points.length < 2) return
@@ -207,36 +197,107 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
           cur.onCommit(cur.page.id, [...cur.page.strokes, ...added])
         }
       },
-      onPanResponderTerminate: () => {
-        scrolling = false
-        clear()
-      },
-    })
+    }
   }, [])
+
+  const hold = useRef({ draw: false, pinch: false, pan: false })
+  const zoom = useRef({ d: 100, x: 0, y: 0, started: false })
+  const release = (key: 'draw' | 'pinch' | 'pan') => {
+    hold.current[key] = false
+    if (!hold.current.draw && !hold.current.pinch && !hold.current.pan) onTouching(false)
+  }
+  const engage = (key: 'draw' | 'pinch' | 'pan') => {
+    hold.current[key] = true
+    onTouching(true)
+  }
+  const emit = () => {
+    const z = zoom.current
+    if (!hold.current.pinch || !hold.current.pan) return
+    if (!z.started) {
+      z.started = true
+      engine.abandon()
+      state.current.onPinch('start', z.d, z.x, z.y)
+      return
+    }
+    state.current.onPinch('move', z.d, z.x, z.y)
+  }
+
+  const draw = usePanGesture({
+    runOnJS: true,
+    maxPointers: 1,
+    minDistance: 0,
+    onBegin: (e) => {
+      engage('draw')
+      engine.begin(e.x, e.y)
+    },
+    onUpdate: (e) => engine.move(e.translationX, e.translationY),
+    onFinalize: (e) => {
+      engine.end(e.canceled)
+      release('draw')
+    },
+  })
+
+  const pinch = usePinchGesture({
+    runOnJS: true,
+    onActivate: () => {
+      engage('pinch')
+      zoom.current.d = 100
+    },
+    onUpdate: (e) => {
+      zoom.current.d = 100 * e.scale
+      emit()
+    },
+    onFinalize: () => {
+      zoom.current.started = false
+      release('pinch')
+    },
+  })
+
+  const twoFingers = usePanGesture({
+    runOnJS: true,
+    minPointers: 2,
+    minDistance: 0,
+    averageTouches: true,
+    onActivate: (e) => {
+      engage('pan')
+      zoom.current.x = e.absoluteX
+      zoom.current.y = e.absoluteY
+    },
+    onUpdate: (e) => {
+      zoom.current.x = e.absoluteX
+      zoom.current.y = e.absoluteY
+      emit()
+    },
+    onFinalize: () => {
+      zoom.current.started = false
+      release('pan')
+    },
+  })
+
+  const gesture = useSimultaneousGestures(draw, pinch, twoFingers)
 
   const toPx = (pts: number[]) => pts.map((v, j) => (j % 2 === 0 ? v * width : v * height))
   const inkSize = (s: Stroke) => Math.max(1, s.width * short)
   const overlay = pending.filter((p) => p.n > shownRev && page.strokes.includes(p.stroke))
-  const liveStroke: Stroke | null = live.length >= 2 ? { kind: pen.brush.kind, color: pen.brush.color, width: pen.brush.width, points: live } : null
   const eraserRing = pen.tool === 'eraser' && touch !== null
 
   return (
     <View style={styles.card}>
-      <View {...responder.panHandlers} style={[styles.sheet, { width, height }, styles.sheetEditing]}>
-        <SwapImage uri={preview.uri} tag={preview.rev} onShown={(t) => setShownRev(t ?? -1)} />
-        <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-          {overlay.map((o, i) => (
-            <StrokeEl key={`p${i}`} px={toPx(o.stroke.points)} size={inkSize(o.stroke)} {...liveStyle(o.stroke.kind, o.stroke.color)} />
-          ))}
-          {liveStroke ? <StrokeEl px={live} size={inkSize(liveStroke)} {...liveStyle(pen.brush.kind, pen.brush.color)} /> : null}
-          {liveShape.map((path, i) => (
-            <StrokeEl key={`s${i}`} px={path} size={Math.max(1, pen.brush.width * short)} {...liveStyle(pen.brush.kind, pen.brush.color)} />
-          ))}
-          {erasing.map((i) => (page.strokes[i] ? <StrokeEl key={`e${i}`} px={toPx(page.strokes[i].points)} size={inkSize(page.strokes[i]) + 6} color={ERASE_MARK} opacity={1} /> : null))}
-        </Canvas>
-        {eraserRing && touch ? <View pointerEvents="none" style={[styles.ring, { left: touch.x - ERASE_REACH, top: touch.y - ERASE_REACH }]} /> : null}
-        {preview.busy && !preview.uri ? <ActivityIndicator color={colors.bar} style={StyleSheet.absoluteFill} /> : null}
-      </View>
+      <GestureDetector gesture={gesture}>
+        <View style={[styles.sheet, { width, height }, styles.sheetEditing]}>
+          <SwapImage uri={preview.uri} tag={preview.rev} onShown={(t) => setShownRev(t ?? -1)} />
+          <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+            {overlay.map((o, i) => (
+              <StrokeEl key={`p${i}`} px={toPx(o.stroke.points)} size={inkSize(o.stroke)} {...liveStyle(o.stroke.kind, o.stroke.color)} />
+            ))}
+            <LiveInk points={live} size={Math.max(1, pen.brush.width * short)} {...liveStyle(pen.brush.kind, pen.brush.color)} />
+            <LiveShapes shapes={liveShape} size={Math.max(1, pen.brush.width * short)} {...liveStyle(pen.brush.kind, pen.brush.color)} />
+            {erasing.map((i) => (page.strokes[i] ? <StrokeEl key={`e${i}`} px={toPx(page.strokes[i].points)} size={inkSize(page.strokes[i]) + 6} color={ERASE_MARK} opacity={1} /> : null))}
+          </Canvas>
+          {eraserRing && touch ? <View pointerEvents="none" style={[styles.ring, { left: touch.x - ERASE_REACH, top: touch.y - ERASE_REACH }]} /> : null}
+          {preview.busy && !preview.uri ? <ActivityIndicator color={colors.bar} style={StyleSheet.absoluteFill} /> : null}
+        </View>
+      </GestureDetector>
       <View style={styles.cardFoot}>
         <Text style={styles.pageNo}>{marks > 0 ? `Page ${index + 1} of ${total}  ·  Marked` : `Page ${index + 1} of ${total}`}</Text>
       </View>
@@ -254,6 +315,7 @@ export default function MarkupDocument() {
   const [load, setLoad] = useState<Load>({ status: 'loading', message: 'Opening the file' })
   const [saving, setSaving] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [touching, setTouching] = useState(false)
 
   // The pages are always ready to draw on, with the tools in a drawer below.
   const canUndo = useMarkup((s) => s.history.length > 0)
@@ -445,7 +507,7 @@ export default function MarkupDocument() {
             <ScrollView
               ref={sideRef}
               horizontal
-              scrollEnabled={zoom > 1}
+              scrollEnabled={zoom > 1 && !touching}
               bounces={false}
               showsHorizontalScrollIndicator={false}
               scrollEventThrottle={16}
@@ -461,6 +523,7 @@ export default function MarkupDocument() {
                 style={{ width: areaW * zoom }}
                 keyExtractor={(p) => p.id}
                 contentContainerStyle={styles.list}
+                scrollEnabled={!touching}
                 initialNumToRender={2}
                 maxToRenderPerBatch={2}
                 windowSize={5}
@@ -470,7 +533,7 @@ export default function MarkupDocument() {
                   offset.current = e.nativeEvent.contentOffset.y
                 }}
                 renderItem={({ item, index }) => (
-                  <PageCard page={item} index={index} total={pages.length} width={cardWidth} pen={pen} edge={edge} onCommit={onCommit} onPinch={onPinch} />
+                  <PageCard page={item} index={index} total={pages.length} width={cardWidth} pen={pen} edge={edge} onCommit={onCommit} onPinch={onPinch} onTouching={setTouching} />
                 )}
                 ListHeaderComponent={
                   <View style={styles.note}>
@@ -481,10 +544,10 @@ export default function MarkupDocument() {
               />
             </ScrollView>
             {zoom > 1.01 ? (
-              <Pressable onPress={fit} style={styles.zoomPill} accessibilityRole="button" accessibilityLabel="Show whole page width">
+              <PressScale onPress={fit} style={styles.zoomPill} accessibilityRole="button" accessibilityLabel="Show whole page width">
                 <Feather name="minimize" size={14} color="#FFFFFF" />
                 <Text style={styles.zoomPillText}>{`${zoom.toFixed(1)}×  Fit`}</Text>
-              </Pressable>
+              </PressScale>
             ) : null}
           </View>
           <MarkupTray
@@ -501,7 +564,7 @@ export default function MarkupDocument() {
             onDone={() => void saveCopy()}
             leftAction={
               <View style={styles.undoRow}>
-                <Pressable
+                <PressScale
                   onPress={() => {
                     tap()
                     useMarkup.getState().undo()
@@ -513,8 +576,8 @@ export default function MarkupDocument() {
                   style={styles.iconBtn}
                 >
                   <Feather name="corner-up-left" size={20} color={canUndo ? '#FFFFFF' : 'rgba(255,255,255,0.28)'} />
-                </Pressable>
-                <Pressable
+                </PressScale>
+                <PressScale
                   onPress={() => {
                     tap()
                     useMarkup.getState().redo()
@@ -526,7 +589,7 @@ export default function MarkupDocument() {
                   style={styles.iconBtn}
                 >
                   <Feather name="corner-up-right" size={20} color={canRedo ? '#FFFFFF' : 'rgba(255,255,255,0.28)'} />
-                </Pressable>
+                </PressScale>
               </View>
             }
             toolset={TOOLSET}
@@ -563,8 +626,6 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   sheet: { backgroundColor: '#FFFFFF', borderRadius: 4, overflow: 'hidden', borderWidth: 1, borderColor: colors.line },
   cardFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   pageNo: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.inkSoft },
-  badge: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: colors.barTint },
-  badgeText: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.inkSoft },
   zoomPill: { position: 'absolute', top: space.sm, left: space.md, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, paddingVertical: space.xs + 2, borderRadius: radius.pill, backgroundColor: 'rgba(0,0,0,0.62)' },
   zoomPillText: { fontFamily: fonts.sansMedium, fontSize: 13, color: '#FFFFFF' },
   undoRow: { minWidth: 72, flexDirection: 'row', alignItems: 'center', gap: 2 },
