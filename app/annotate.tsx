@@ -38,7 +38,6 @@ import { measureText } from '@/imaging/render'
 import { usePreview } from '@/imaging/usePreview'
 import type { EditPage } from '@/pipeline/types'
 import { useDraft } from '@/store/draft'
-import { useMarkup } from '@/store/markup'
 import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
 import { tap } from '@/utils/haptics'
 import { newId } from '@/utils/format'
@@ -197,12 +196,9 @@ function TextFrame({ rect, selected, onSelect, onMove, onScale }: { rect: Rect; 
 export default function Annotate() {
   const { colors, dark } = useTheme()
   const styles = useStyles(makeStyles)
-  const { id, mode: modeParam, src } = useLocalSearchParams<{ id: string; mode?: string; src?: string }>()
+  const { id, mode: modeParam } = useLocalSearchParams<{ id: string; mode?: string }>()
   const initialMode: Mode = MODES.includes(modeParam as Mode) ? (modeParam as Mode) : 'markup'
-  const fromDocument = src === 'markup'
-  const draftPage = useDraft((s) => s.pages.find((p) => p.id === id))
-  const docPage = useMarkup((s) => s.pages.find((p) => p.id === id))
-  const page = fromDocument ? docPage : draftPage
+  const page = useDraft((s) => s.pages.find((p) => p.id === id))
 
   const [mode, setMode] = useState<Mode>(initialMode)
   const [strokes, setStrokes] = useState<Stroke[]>(page?.strokes ?? [])
@@ -584,12 +580,8 @@ export default function Annotate() {
     setSelection([])
   }
 
-  // A markup on a document stays on the phone: it is saved to the markup session, never to InterNyay.
   const done = () => {
-    if (dirty) {
-      if (fromDocument) useMarkup.getState().replaceMarks(page.id, { strokes, texts })
-      else useDraft.getState().updatePage(page.id, { strokes, texts })
-    }
+    if (dirty) useDraft.getState().updatePage(page.id, { strokes, texts })
     router.back()
   }
 

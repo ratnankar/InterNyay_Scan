@@ -7,7 +7,7 @@ export { Canvas }
 // Live drawing on top of a page picture: the stroke being drawn, and strokes that are not yet in the
 // picture because it is still being redrawn. Shared by the full-screen page editor and the document markup.
 
-export function livePath(points: number[]) {
+function livePath(points: number[]) {
   const b = Skia.PathBuilder.Make()
   for (const { op, v } of curveOps(points)) {
     if (op === 'M') b.moveTo(v[0], v[1])

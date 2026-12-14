@@ -4,20 +4,20 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, BackHandler, FlatList, ScrollView, type ScrollViewInstance, StyleSheet, Text, View, type ViewInstance, useWindowDimensions } from 'react-native'
 import { PressScale } from '@/components/PressScale'
-import { MarkupTray, type ToolId } from '@/components/MarkupTray'
+import { MarkupTray } from '@/components/MarkupTray'
+import { UndoRedo, usePen, type Pen } from '@/components/usePen'
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures } from 'react-native-gesture-handler'
 import { useSharedValue } from 'react-native-reanimated'
 import { Canvas, LiveInk, LiveShapes, StrokeEl, liveStyle } from '@/components/StrokeEl'
 import { SwapImage } from '@/components/SwapImage'
 import { Banner, Header, Screen } from '@/components/ui'
-import { clamp01, isDrawn, orientedSize, shapePaths, shortEdge, simplifyPoints, strokeNear, type ShapeId, type Stroke, type StrokeKind } from '@/imaging/marks'
+import { clamp01, isDrawn, orientedSize, shapePaths, shortEdge, simplifyPoints, strokeNear, type Stroke } from '@/imaging/marks'
 import { usePreview } from '@/imaging/usePreview'
 import { markupShots, openDocument, pickOcrFile } from '@/ocr/fileSource'
 import { saveMarkedCopy } from '@/pdf/saveMarked'
 import type { EditPage } from '@/pipeline/types'
 import { useMarkup } from '@/store/markup'
 import { type Theme, fonts, radius, space, useStyles, useTheme } from '@/theme'
-import { tap } from '@/utils/haptics'
 
 // Markup on any document in the app: a saved InterNyay document, the PDF open in the viewer, or a PDF
 // or photo from the phone. The pages are private pictures drawn from the file; the file itself, and
@@ -28,23 +28,11 @@ import { tap } from '@/utils/haptics'
 
 type Load = { status: 'loading' | 'ready' | 'error'; message: string }
 
-type WidthKey = 'pen' | 'pencil' | 'fountain' | 'highlight' | 'shape'
-const RANGES: Record<WidthKey, [number, number]> = {
-  pen: [0.002, 0.02],
-  pencil: [0.002, 0.02],
-  fountain: [0.004, 0.03],
-  highlight: [0.015, 0.07],
-  shape: [0.002, 0.02],
-}
-const TOOLSET: ToolId[] = ['pen', 'pencil', 'highlight', 'fountain', 'eraser', 'shape']
 // How close the eraser has to be to a stroke, in screen points.
 const ERASE_REACH = 14
 const ERASE_MARK = 'rgba(255,59,48,0.55)'
 const EDIT_RING = '#5E9BF5'
 const MAX_ZOOM = 4
-
-type Brush = { kind: StrokeKind; color: string; width: number }
-type Pen = { tool: ToolId; shape: ShapeId; brush: Brush }
 
 type CardProps = {
   page: EditPage
@@ -68,24 +56,23 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
   const size = orientedSize(page)
   const height = Math.round((width * size.height) / size.width)
   const short = shortEdge(width, height)
-  const preview = usePreview(page, edge, 60, 'markup-list')
-  const marks = page.strokes.length + page.texts.length
+  // The picture under the marks is made once and kept; strokes are drawn on top of it as they are added, so
+  // the page is never redrawn and swapped after each stroke (that swap was the flash).
+  const base = useMemo(
+    () => ({ ...page, strokes: [], rev: 0 }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [page.id, page.sourceUri, page.rotation, page.quad, page.filter, page.brightness, page.contrast, page.pageSize],
+  )
+  const preview = usePreview(base, edge, 60, 'markup-list')
+  const marks = page.strokes.length
 
   const live = useSharedValue<number[]>([])
   const liveShape = useSharedValue<number[][]>([])
   const [erasing, setErasing] = useState<number[]>([])
   const [touch, setTouch] = useState<{ x: number; y: number } | null>(null)
-  const [pending, setPending] = useState<{ n: number; stroke: Stroke }[]>([])
-  const [shownRev, setShownRev] = useState(-1)
-
-  // Strokes show at once from here; the picture catches up a moment later.
-  useEffect(() => {
-    setPending((p) => (p.some((x) => x.n <= shownRev) ? p.filter((x) => x.n > shownRev) : p))
-  }, [shownRev])
 
   const state = useRef({ page, pen, width, height, content: size, onCommit, onPinch })
   state.current = { page, pen, width, height, content: size, onCommit, onPinch }
-  const addPending = useRef((n: number, added: Stroke[]) => setPending((p) => [...p, ...added.map((stroke) => ({ n, stroke }))]))
 
   const engine = useMemo(() => {
     let origin = { x: 0, y: 0 }
@@ -121,17 +108,26 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
       }
       if (erased.size !== before) setErasing([...erased])
     }
-    const clear = () => {
+    // After a stroke is lifted, the live ink stays up for one more frame so the committed stroke is already
+    // drawn when it goes (no blink). A new touch in that frame keeps its own ink.
+    let stamp = 0
+    const clear = (later = false) => {
       points = []
       erased = new Set()
-      live.set([])
-      liveShape.set([])
+      const reset = () => {
+        live.set([])
+        liveShape.set([])
+      }
+      const mine = ++stamp
+      if (later) requestAnimationFrame(() => (stamp === mine ? reset() : undefined))
+      else reset()
       setErasing([])
       setTouch(null)
     }
 
     return {
       begin: (x: number, y: number) => {
+        stamp++
         scrolling = false
         moved = false
         points = []
@@ -156,6 +152,9 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
         const p = toNorm(dx, dy)
         if (action === 'free') {
           if (points.length === 0) return
+          const { width: w, height: h } = state.current
+          // A touch that has barely moved adds nothing but weight to the stroke.
+          if (Math.hypot((p.x - last.x) * w, (p.y - last.y) * h) < 0.75) return
           points.push(p.x, p.y)
           const q = px(p)
           live.set([...live.get(), q[0], q[1]])
@@ -170,16 +169,14 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
       end: (canceled: boolean) => {
         const cur = state.current
         const done = { action, points, erased, start, last, dropped: scrolling || (canceled && moved) }
-        clear()
+        clear(!done.dropped && done.action !== 'eraser')
         scrolling = false
         moved = false
         if (done.dropped) return
-        const next = cur.page.rev + 1
         if (done.action === 'free') {
           if (done.points.length < 2) return
           const b = cur.pen.brush
           const stroke: Stroke = { kind: b.kind, color: b.color, width: b.width, points: simplifyPoints(done.points, 0.0015) }
-          addPending.current(next, [stroke])
           cur.onCommit(cur.page.id, [...cur.page.strokes, stroke])
         } else if (done.action === 'eraser') {
           if (done.erased.size === 0) return
@@ -189,7 +186,6 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
           if (far < 8) return
           const b = cur.pen.brush
           const added: Stroke[] = shapePaths(cur.pen.shape, done.start, done.last, cur.content.width, cur.content.height).map((pts) => ({ kind: b.kind, color: b.color, width: b.width, points: pts }))
-          addPending.current(next, added)
           cur.onCommit(cur.page.id, [...cur.page.strokes, ...added])
         }
       },
@@ -274,18 +270,20 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
 
   const toPx = (pts: number[]) => pts.map((v, j) => (j % 2 === 0 ? v * width : v * height))
   const inkSize = (s: Stroke) => Math.max(1, s.width * short)
-  const overlay = pending.filter((p) => p.n > shownRev && page.strokes.includes(p.stroke))
+  const committed = useMemo(
+    () => page.strokes.map((s, i) => <StrokeEl key={i} px={toPx(s.points)} size={inkSize(s)} {...liveStyle(s.kind, s.color)} />),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [page.strokes, width, height, short],
+  )
   const eraserRing = pen.tool === 'eraser' && touch !== null
 
   return (
     <View style={styles.card}>
       <GestureDetector gesture={gesture}>
         <View style={[styles.sheet, { width, height }, styles.sheetEditing]}>
-          <SwapImage uri={preview.uri} tag={preview.rev} onShown={(t) => setShownRev(t ?? -1)} />
+          <SwapImage uri={preview.uri} tag={preview.rev} />
           <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-            {overlay.map((o, i) => (
-              <StrokeEl key={`p${i}`} px={toPx(o.stroke.points)} size={inkSize(o.stroke)} {...liveStyle(o.stroke.kind, o.stroke.color)} />
-            ))}
+            {committed}
             <LiveInk points={live} size={Math.max(1, pen.brush.width * short)} {...liveStyle(pen.brush.kind, pen.brush.color)} />
             <LiveShapes shapes={liveShape} size={Math.max(1, pen.brush.width * short)} {...liveStyle(pen.brush.kind, pen.brush.color)} />
             {erasing.map((i) => (page.strokes[i] ? <StrokeEl key={`e${i}`} px={toPx(page.strokes[i].points)} size={inkSize(page.strokes[i]) + 6} color={ERASE_MARK} opacity={1} /> : null))}
@@ -317,12 +315,7 @@ export default function MarkupDocument() {
   const canUndo = useMarkup((s) => s.history.length > 0)
   const canRedo = useMarkup((s) => s.future.length > 0)
   const [drawerOpen, setDrawerOpen] = useState(true)
-  const [tool, setTool] = useState<ToolId>('pen')
-  const [shape, setShape] = useState<ShapeId>('rect')
-  const [options, setOptions] = useState(false)
-  const [inkColor, setInkColor] = useState('#FF3B30')
-  const [hlColor, setHlColor] = useState('#FFCC00')
-  const [widths, setWidths] = useState<Record<WidthKey, number>>({ pen: 0.004, pencil: 0.005, fountain: 0.009, highlight: 0.035, shape: 0.004 })
+  const { pen, tray, closeOptions } = usePen()
   const listRef = useRef<FlatList<EditPage>>(null)
   const sideRef = useRef<ScrollViewInstance>(null)
   const frame = useRef<ViewInstance>(null)
@@ -398,20 +391,6 @@ export default function MarkupDocument() {
     })
     return () => sub.remove()
   }, [])
-
-  const widthKey: WidthKey = tool === 'pen' || tool === 'pencil' || tool === 'fountain' || tool === 'highlight' || tool === 'shape' ? tool : 'pen'
-  const pen: Pen = useMemo(
-    () => ({
-      tool,
-      shape,
-      brush: {
-        kind: tool === 'highlight' ? 'highlight' : tool === 'pencil' ? 'pencil' : 'pen',
-        color: tool === 'highlight' ? hlColor : inkColor,
-        width: widths[widthKey],
-      },
-    }),
-    [tool, shape, hlColor, inkColor, widths, widthKey],
-  )
 
   const onCommit = useRef((id: string, strokes: Stroke[]) => {
     const page = useMarkup.getState().pages.find((p) => p.id === id)
@@ -534,7 +513,7 @@ export default function MarkupDocument() {
                 ListHeaderComponent={
                   <View style={styles.note}>
                     <Feather name="edit-3" size={16} color={colors.inkSoft} />
-                    <Text style={[type.small, styles.noteText]}>Draw on any page with one finger. Pinch with two fingers to zoom and move. Your marks stay on this phone; the document in InterNyay is not changed.</Text>
+                    <Text style={[type.small, styles.noteText]}>Draw on any page with one finger. Pinch with two fingers to zoom and move. Your marks stay on this phone until you save a copy; the original document in InterNyay is not changed.</Text>
                   </View>
                 }
               />
@@ -552,58 +531,14 @@ export default function MarkupDocument() {
             open={drawerOpen}
             onToggleOpen={() => {
               setDrawerOpen((o) => !o)
-              setOptions(false)
+              closeOptions()
             }}
             doneLabel={saving ? 'Saving…' : 'Save'}
             doneIcon="download"
             doneDisabled={marked === 0 || saving}
             onDone={() => void saveCopy()}
-            leftAction={
-              <View style={styles.undoRow}>
-                <PressScale
-                  onPress={() => {
-                    tap()
-                    useMarkup.getState().undo()
-                  }}
-                  disabled={!canUndo}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityLabel="Undo"
-                  style={styles.iconBtn}
-                >
-                  <Feather name="corner-up-left" size={20} color={canUndo ? '#FFFFFF' : 'rgba(255,255,255,0.28)'} />
-                </PressScale>
-                <PressScale
-                  onPress={() => {
-                    tap()
-                    useMarkup.getState().redo()
-                  }}
-                  disabled={!canRedo}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityLabel="Redo"
-                  style={styles.iconBtn}
-                >
-                  <Feather name="corner-up-right" size={20} color={canRedo ? '#FFFFFF' : 'rgba(255,255,255,0.28)'} />
-                </PressScale>
-              </View>
-            }
-            toolset={TOOLSET}
-            tool={tool}
-            onTool={(next) => {
-              setTool(next)
-              setOptions(false)
-            }}
-            color={tool === 'highlight' ? hlColor : inkColor}
-            inks={{ pen: inkColor, pencil: inkColor, fountain: inkColor, shape: inkColor, highlight: hlColor }}
-            onColor={tool === 'highlight' ? setHlColor : setInkColor}
-            width={widths[widthKey]}
-            widthRange={RANGES[widthKey]}
-            onWidth={(v) => setWidths((w) => ({ ...w, [widthKey]: v }))}
-            shape={shape}
-            onShape={setShape}
-            options={options}
-            onToggleOptions={() => setOptions((o) => !o)}
+            leftAction={<UndoRedo canUndo={canUndo} canRedo={canRedo} onUndo={() => useMarkup.getState().undo()} onRedo={() => useMarkup.getState().redo()} />}
+            {...tray}
           />
         </>
       ) : null}
@@ -624,8 +559,6 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   pageNo: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.inkSoft },
   zoomPill: { position: 'absolute', top: space.sm, left: space.md, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, paddingVertical: space.xs + 2, borderRadius: radius.pill, backgroundColor: 'rgba(0,0,0,0.62)' },
   zoomPillText: { fontFamily: fonts.sansMedium, fontSize: 13, color: '#FFFFFF' },
-  undoRow: { minWidth: 72, flexDirection: 'row', alignItems: 'center', gap: 2 },
-  iconBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   sheetEditing: { borderColor: EDIT_RING, borderWidth: 2 },
   ring: { position: 'absolute', width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: 'rgba(0,0,0,0.6)', backgroundColor: 'rgba(255,255,255,0.35)' },
 })

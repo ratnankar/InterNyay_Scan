@@ -2,6 +2,9 @@ import { userMessage } from '@/utils/errors'
 import { Feather } from '@expo/vector-icons'
 import { router, useLocalSearchParams } from 'expo-router'
 import { File } from 'expo-file-system'
+import { downloadDocument } from '@/api/files'
+import { useAllDocuments } from '@/api/queries'
+import { markedPair } from '@/utils/docSearch'
 import * as Print from 'expo-print'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, BackHandler, Image, StyleSheet, Text, View, type ViewInstance, useWindowDimensions } from 'react-native'
@@ -12,11 +15,9 @@ import PdfThumbnail, { PdfThumbnailErrorCodes } from 'react-native-pdf-thumbnail
 import { PressScale } from '@/components/PressScale'
 import { MarkupTray } from '@/components/MarkupTray'
 import { Canvas, LiveInk, LiveShapes, StrokeEl, liveStyle } from '@/components/StrokeEl'
-import { SwapImage } from '@/components/SwapImage'
 import { EmptyState, Header, Screen } from '@/components/ui'
 import { UndoRedo, usePen, type Pen } from '@/components/usePen'
 import { clamp01, isDrawn, shapePaths, shortEdge, simplifyPoints, strokeNear, type Stroke } from '@/imaging/marks'
-import { usePreview } from '@/imaging/usePreview'
 import type { EditPage } from '@/pipeline/types'
 import { sharePdf } from '@/pdf/localPdf'
 import { saveMarkedCopy } from '@/pdf/saveMarked'
@@ -41,7 +42,6 @@ const ERASE_MARK = 'rgba(255,59,48,0.55)'
 // What is being drawn on one page right now, in that page's own points.
 type Ink = { erasing: number[]; touch: { x: number; y: number } | null }
 const NO_INK: Ink = { erasing: [], touch: null }
-type Pending = { page: number; n: number; stroke: Stroke }
 
 type PageProps = {
   item: PageImage
@@ -57,33 +57,31 @@ type PageProps = {
   liveShape: SharedValue<number[][]>
   livePage: SharedValue<number>
   pen: Pen
-  pending: Pending[]
 }
 
-// One page of the document: its picture, the same picture with the person's marks drawn in once any exist,
-// and what is being drawn right now on top.
-const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, h, editPage, ink, liveInk, liveShape, livePage, pen, pending }: PageProps) {
+// One page of the document: its picture, the marks drawn on it, and what is being drawn right now on top.
+// Strokes are drawn straight onto the page, so they appear at once and stay sharp at any zoom.
+const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, h, editPage, ink, liveInk, liveShape, livePage, pen }: PageProps) {
   const styles = useStyles(makeStyles)
-  const marked = !!editPage && (editPage.strokes.length > 0 || editPage.texts.length > 0)
-  const preview = usePreview(near && marked ? editPage : undefined, 1800, 60, 'viewer')
-  const [shown, setShown] = useState(-1)
   const cw = w
   const ch = h - 2
   const short = shortEdge(cw, ch)
   const toPx = (pts: number[]) => pts.map((v, j) => (j % 2 === 0 ? v * cw : v * ch))
-  const own = pending.filter((p) => p.page === index && p.n > shown && !!editPage && editPage.strokes.includes(p.stroke))
+  const strokes = editPage?.strokes
+  const committed = useMemo(
+    () => (strokes ? strokes.map((s, i) => <StrokeEl key={i} px={toPx(s.points)} size={Math.max(1, s.width * short)} {...liveStyle(s.kind, s.color)} />) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [strokes, cw, ch, short],
+  )
   const ownInk = useDerivedValue(() => (livePage.get() === index ? liveInk.get() : []))
   const ownShape = useDerivedValue(() => (livePage.get() === index ? liveShape.get() : []))
   return (
     <View style={[styles.pageWrap, { top, width: w + 2, height: h }]} accessibilityLabel={`Page ${index + 1} of ${count}`}>
       {/* Only the pages near the one on screen hold their picture, to save memory. */}
       {near ? <Image source={{ uri: item.uri }} style={styles.flex} resizeMode="contain" resizeMethod="scale" fadeDuration={0} /> : null}
-      {near && marked ? <SwapImage uri={preview.uri} tag={preview.rev} onShown={(t) => setShown(t ?? -1)} /> : null}
       {near ? (
         <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-          {own.map((o, i) => (
-            <StrokeEl key={`p${i}`} px={toPx(o.stroke.points)} size={Math.max(1, o.stroke.width * short)} {...liveStyle(o.stroke.kind, o.stroke.color)} />
-          ))}
+          {committed}
           <LiveInk points={ownInk} size={Math.max(1, pen.brush.width * short)} {...liveStyle(pen.brush.kind, pen.brush.color)} />
           <LiveShapes shapes={ownShape} size={Math.max(1, pen.brush.width * short)} {...liveStyle(pen.brush.kind, pen.brush.color)} />
           {editPage
@@ -137,12 +135,15 @@ export default function PdfViewer() {
   const liveInk = useSharedValue<number[]>([])
   const liveShape = useSharedValue<number[][]>([])
   const livePage = useSharedValue(-1)
-  const [pending, setPending] = useState<Pending[]>([])
   const env = useRef({ editing, pen, pageWidth: 0, uri })
 
   // Page 1 appears as soon as it is drawn; the rest follow one by one while the person is already reading.
   useEffect(() => {
     let alive = true
+    // A different file (Original <-> Marked) starts again from page 1.
+    setPages(null)
+    setFailed(false)
+    setDone(false)
     // Drawn pages are copies of a private document, so they are deleted when the viewer closes.
     const drawn: string[] = []
     const discard = (file: string) => {
@@ -331,12 +332,39 @@ export default function PdfViewer() {
       if (d.erased.size !== before) setInk((cur) => ({ page: d.page, ink: { ...cur.ink, erasing: [...d.erased] } }))
     }
     const show = (d: Draw, touch: { x: number; y: number } | null, patch: Partial<Ink>) => setInk({ page: d.page, ink: { ...NO_INK, touch, ...patch } })
-    const clear = () => {
+    // After a stroke is lifted, the live ink stays up for one more frame so the committed stroke is already
+    // drawn when it goes (no blink). A new touch in that frame keeps its own ink.
+    let stamp = 0
+    const clear = (later = false) => {
       draw = null
-      liveInk.set([])
-      liveShape.set([])
-      livePage.set(-1)
+      const reset = () => {
+        liveInk.set([])
+        liveShape.set([])
+        livePage.set(-1)
+      }
+      const mine = ++stamp
+      if (later) requestAnimationFrame(() => (stamp === mine ? reset() : undefined))
+      else reset()
       setInk((cur) => (cur.page === -1 ? cur : { page: -1, ink: NO_INK }))
+    }
+
+    const commitDraw = (d: Draw) => {
+      const pg = model(d.page)
+      if (!pg) return
+      const brush = env.current.pen.brush
+      if (d.action === 'free') {
+        if (d.points.length < 4) return
+        const stroke: Stroke = { kind: brush.kind, color: brush.color, width: brush.width, points: simplifyPoints(d.points, 0.0015) }
+        useMarkup.getState().commit(pg.id, { strokes: [...pg.strokes, stroke], texts: pg.texts })
+      } else if (d.action === 'eraser') {
+        if (d.erased.size === 0) return
+        useMarkup.getState().commit(pg.id, { strokes: pg.strokes.filter((_, i) => !d.erased.has(i)), texts: pg.texts })
+      } else {
+        const z = size(d.page)
+        if (Math.hypot((d.last.x - d.start.x) * z.w, (d.last.y - d.start.y) * z.h) * cam.current.s < 8) return
+        const added: Stroke[] = shapePaths(env.current.pen.shape, d.start, d.last, pg.width, pg.height).map((points) => ({ kind: brush.kind, color: brush.color, width: brush.width, points }))
+        useMarkup.getState().commit(pg.id, { strokes: [...pg.strokes, ...added], texts: pg.texts })
+      }
     }
 
     return {
@@ -344,6 +372,7 @@ export default function PdfViewer() {
         stop()
         fingers = 0
         draw = null
+        stamp++
         if (!env.current.editing || pointers !== 1) return
         const sx = x - view.current.left
         const sy = y - view.current.top
@@ -380,6 +409,9 @@ export default function PdfViewer() {
             if (!p) return
             const touch = { x: sx, y: sy }
             if (d.action === 'free') {
+              const z = size(d.page)
+              // A touch that has barely moved adds nothing but weight to the stroke.
+              if (Math.hypot((p.x - d.last.x) * z.w, (p.y - d.last.y) * z.h) < 0.75) return
               d.points.push(p.x, p.y)
               const q = px(d.page, p)
               liveInk.set([...liveInk.get(), q[0], q[1]])
@@ -404,25 +436,10 @@ export default function PdfViewer() {
       end: (vx: number, vy: number) => {
         const d = draw
         if (d) {
-          clear()
-          const pg = model(d.page)
-          if (!pg) return
-          const n = pg.rev + 1
-          const brush = env.current.pen.brush
-          if (d.action === 'free') {
-            if (d.points.length < 4) return
-            const stroke: Stroke = { kind: brush.kind, color: brush.color, width: brush.width, points: simplifyPoints(d.points, 0.0015) }
-            setPending((cur) => [...cur.slice(-30), { page: d.page, n, stroke }])
-            useMarkup.getState().commit(pg.id, { strokes: [...pg.strokes, stroke], texts: pg.texts })
-          } else if (d.action === 'eraser') {
-            if (d.erased.size === 0) return
-            useMarkup.getState().commit(pg.id, { strokes: pg.strokes.filter((_, i) => !d.erased.has(i)), texts: pg.texts })
-          } else {
-            const z = size(d.page)
-            if (Math.hypot((d.last.x - d.start.x) * z.w, (d.last.y - d.start.y) * z.h) * cam.current.s < 8) return
-            const added: Stroke[] = shapePaths(env.current.pen.shape, d.start, d.last, pg.width, pg.height).map((points) => ({ kind: brush.kind, color: brush.color, width: brush.width, points }))
-            setPending((cur) => [...cur.slice(-30), ...added.map((stroke) => ({ page: d.page, n, stroke }))])
-            useMarkup.getState().commit(pg.id, { strokes: [...pg.strokes, ...added], texts: pg.texts })
+          try {
+            commitDraw(d)
+          } finally {
+            clear(true)
           }
           return
         }
@@ -517,7 +534,7 @@ export default function PdfViewer() {
     return () => sub.remove()
   }, [])
 
-  // Saves a copy on the phone with the marks drawn in. The PDF in InterNyay is not changed.
+  // Saves a copy with the marks drawn in, on the phone and (for an InterNyay document) as a new document next to the original. The original is not changed.
   const saveCopy = async () => {
     setSaving(true)
     try {
@@ -530,6 +547,34 @@ export default function PdfViewer() {
       Alert.alert('Could not save a copy', userMessage(e, 'Please try again.'))
     } finally {
       setSaving(false)
+    }
+  }
+
+  // Original / Marked: shown when the document has a marked copy (or is one).
+  const allDocs = useAllDocuments()
+  const pair = useMemo(() => {
+    const current = docId ? (allDocs.data ?? []).find((d) => d.id === docId) : undefined
+    return current ? markedPair(current, allDocs.data ?? []) : null
+  }, [docId, allDocs.data])
+  const showing: 'original' | 'marked' = pair && docId === pair.marked.id ? 'marked' : 'original'
+  const [switching, setSwitching] = useState(false)
+  // The row keeps its place while marking up (so the page never jumps), but cannot be used then.
+  const locked = trayOn || marked > 0
+  const switchTo = async (which: 'original' | 'marked') => {
+    if (!pair || which === showing || switching || locked) return
+    tap()
+    const target = which === 'marked' ? pair.marked : pair.original
+    setSwitching(true)
+    try {
+      const file = await downloadDocument(target)
+      router.replace({
+        pathname: '/pdf',
+        params: { uri: file.uri, name: target.name, docId: target.id, caseId: target.caseId != null ? String(target.caseId) : '', clientId: target.clientId != null ? String(target.clientId) : '', docType: target.type ?? '' },
+      })
+    } catch (e) {
+      Alert.alert('Could not open it', userMessage(e, 'Please try again.'))
+    } finally {
+      setSwitching(false)
     }
   }
 
@@ -569,6 +614,27 @@ export default function PdfViewer() {
           </View>
         }
       />
+      {pair ? (
+        <View style={styles.switchRow} accessibilityRole="tablist">
+          {(['original', 'marked'] as const).map((which) => (
+            <PressScale
+              key={which}
+              onPress={() => void switchTo(which)}
+              disabled={switching || locked}
+              style={[styles.seg, showing === which && styles.segOn, locked && styles.off]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: showing === which }}
+              accessibilityLabel={which === 'original' ? 'Show the original' : 'Show the marked copy'}
+            >
+              {switching && showing !== which ? (
+                <ActivityIndicator size="small" color={colors.ink} />
+              ) : (
+                <Text style={[styles.segText, showing === which && styles.segTextOn]}>{which === 'original' ? 'Original' : 'Marked'}</Text>
+              )}
+            </PressScale>
+          ))}
+        </View>
+      ) : null}
       {failed && (pages?.length ?? 0) === 0 ? (
         <EmptyState icon="file-text" title="This PDF could not be shown" message="You can still share or save it using the button at the top." />
       ) : pages === null || pages.length === 0 ? (
@@ -597,7 +663,6 @@ export default function PdfViewer() {
                     liveShape={liveShape}
                     livePage={livePage}
                     pen={pen}
-                    pending={pending}
                   />
                 ))}
               </Reanimated.View>
@@ -670,4 +735,18 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   zoomBtn: { width: hit, height: hit, alignItems: 'center', justifyContent: 'center' },
   zoomText: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.inkSoft },
   off: { opacity: 0.35 },
+  switchRow: {
+    flexDirection: 'row',
+    alignSelf: 'center',
+    marginVertical: space.sm,
+    padding: 3,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+  },
+  seg: { minWidth: 104, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  segOn: { backgroundColor: colors.bar },
+  segText: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.inkSoft },
+  segTextOn: { color: colors.white },
 })

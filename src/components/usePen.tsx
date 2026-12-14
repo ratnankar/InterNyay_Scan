@@ -12,7 +12,7 @@ import type { ToolId } from './MarkupTray'
 export type WidthKey = 'pen' | 'pencil' | 'fountain' | 'highlight' | 'shape'
 export type Pen = { tool: ToolId; shape: ShapeId; brush: { kind: StrokeKind; color: string; width: number } }
 
-export const TOOLSET: ToolId[] = ['pen', 'pencil', 'highlight', 'fountain', 'eraser', 'shape']
+const TOOLSET: ToolId[] = ['pen', 'pencil', 'highlight', 'fountain', 'eraser', 'shape']
 const RANGES: Record<WidthKey, [number, number]> = {
   pen: [0.002, 0.02],
   pencil: [0.002, 0.02],

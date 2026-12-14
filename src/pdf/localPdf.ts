@@ -32,9 +32,17 @@ export async function sharePdf(file: File, title: string): Promise<void> {
   await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: title })
 }
 
-export async function previewPdf(file: File): Promise<void> {
+// The InterNyay document the file belongs to, so marking up in the viewer can file the copy beside it.
+export type DocOrigin = { id: string; name: string; caseId?: number | null; clientId?: number | null; type?: string | null }
+
+export async function previewPdf(file: File, doc?: DocOrigin): Promise<void> {
   if (Platform.OS === 'android') {
-    router.push({ pathname: '/pdf', params: { uri: file.uri, name: file.name } })
+    router.push({
+      pathname: '/pdf',
+      params: doc
+        ? { uri: file.uri, name: doc.name, docId: doc.id, caseId: doc.caseId != null ? String(doc.caseId) : '', clientId: doc.clientId != null ? String(doc.clientId) : '', docType: doc.type ?? '' }
+        : { uri: file.uri, name: file.name },
+    })
     return
   }
   if (await File.canPreview(file)) {

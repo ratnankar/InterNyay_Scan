@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildInput, convexHull, createMlDetector, hullToQuad, maskToPage, readMask } from '../src/imaging/mlDetect'
+import { buildInput, convexHull, cornersToPage, createMlDetector, hullToQuad, isCornerHeatmap, maskToPage, readCorners, readMask } from '../src/imaging/mlDetect'
 import { flatToQuad } from '../src/imaging/frames'
 import type { Quad } from '../src/imaging/geometry'
 import { buildScenes, iou, pageQuad } from './support/scenes'
@@ -141,6 +141,97 @@ describe('the detector with a stand-in model', () => {
   it('reports no page when the model sees none', async () => {
     const s = scenes.find((x) => x.name === 'no-page')!
     const look = await createMlDetector(fake(() => null)).look(s.gray, s.width, s.height)
+    expect(look.quad).toBeNull()
+  })
+})
+
+// Four heatmaps for a page: a soft spot at every corner, as a corner model gives them.
+function cornerPlanes(q: Quad, w: number, h: number, peak = 0.95): Float32Array[] {
+  return q.map((c) => {
+    const plane = new Float32Array(w * h)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) plane[y * w + x] = peak * Math.exp(-((x + 0.5 - c.x) ** 2 + (y + 0.5 - c.y) ** 2) / (2 * 1.6 ** 2))
+    return plane
+  })
+}
+
+describe('turning corner heatmaps into a page', () => {
+  const truth = pageQuad(128, 128, 64, 64, 80, 100, 0.2, 0.1)
+
+  it('finds the corners to within a fraction of a cell', () => {
+    const page = cornersToPage(cornerPlanes(truth, 128, 128), 128, 128)
+    expect(page).not.toBeNull()
+    expect(shift(page!.quad, truth)).toBeLessThan(0.5)
+    expect(page!.sure).toBeGreaterThan(0.9)
+  })
+
+  it('gives nothing when a corner is missing or weak', () => {
+    const planes = cornerPlanes(truth, 128, 128)
+    planes[2] = new Float32Array(128 * 128).fill(0.1)
+    expect(cornersToPage(planes, 128, 128)).toBeNull()
+    expect(cornersToPage(cornerPlanes(truth, 128, 128, 0.25), 128, 128)).toBeNull()
+  })
+
+  it('gives nothing for a twisted shape or a tiny one', () => {
+    const [a, b, c, d] = truth
+    expect(cornersToPage(cornerPlanes([a, c, b, d] as unknown as Quad, 128, 128), 128, 128)).toBeNull()
+    expect(cornersToPage(cornerPlanes(pageQuad(128, 128, 64, 64, 12, 12, 0, 0), 128, 128), 128, 128)).toBeNull()
+  })
+
+  it('reads channel-first and channel-last outputs', () => {
+    const planes = cornerPlanes(truth, 32, 32)
+    const first = new Float32Array(4 * 32 * 32)
+    planes.forEach((p, c) => first.set(p, c * 32 * 32))
+    const last = new Float32Array(4 * 32 * 32)
+    for (let c = 0; c < 4; c++) for (let i = 0; i < 32 * 32; i++) last[i * 4 + c] = planes[c][i]
+    const t = (shape: number[]): Tensor => ({ name: 'heatmap', shape, dataType: 'float32' })
+    expect(isCornerHeatmap(t([1, 4, 32, 32]))).toBe(true)
+    expect(isCornerHeatmap(t([1, 32, 32, 4]))).toBe(true)
+    expect(isCornerHeatmap(t([1, 32, 32, 2]))).toBe(false)
+    expect(isCornerHeatmap(t([1, 2, 32, 32]))).toBe(false)
+    const a = readCorners(first.buffer as ArrayBuffer, t([1, 4, 32, 32]))
+    const b = readCorners(last.buffer as ArrayBuffer, t([1, 32, 32, 4]))
+    expect([a.width, a.height, b.width, b.height]).toEqual([32, 32, 32, 32])
+    for (let c = 0; c < 4; c++) expect(Array.from(a.planes[c])).toEqual(Array.from(b.planes[c]))
+  })
+})
+
+describe('the detector with a stand-in corner model', () => {
+  const scenes = buildScenes()
+  const fakeCorners = (truthOf: () => Quad | null, nhwc: boolean): TfliteModel => {
+    const size = 64
+    return {
+      inputs: [{ name: 'img', shape: nhwc ? [1, 256, 256, 3] : [1, 3, 256, 256], dataType: 'float32' }],
+      outputs: [{ name: 'heatmap', shape: nhwc ? [1, size, size, 4] : [1, 4, size, size], dataType: 'float32' }],
+      delegates: [],
+      runSync: () => [],
+      run: async () => {
+        const q = truthOf()
+        const planes = q ? cornerPlanes(q.map((p) => ({ x: p.x * size, y: p.y * size })) as unknown as Quad, size, size) : [0, 1, 2, 3].map(() => new Float32Array(size * size).fill(0.02))
+        const out = new Float32Array(4 * size * size)
+        for (let c = 0; c < 4; c++) for (let i = 0; i < size * size; i++) out[nhwc ? i * 4 + c : c * size * size + i] = planes[c][i]
+        return [out.buffer as ArrayBuffer]
+      },
+    } as unknown as TfliteModel
+  }
+
+  it.each([
+    ['clean-dark', true],
+    ['wood-rotated', false],
+    ['wood-perspective', true],
+    ['landscape-page', false],
+  ] as const)('finds the page in %s', async (name, nhwc) => {
+    const s = scenes.find((x) => x.name === name)!
+    const unit = s.truth!.map((p) => ({ x: p.x / s.width, y: p.y / s.height })) as unknown as Quad
+    const look = await createMlDetector(fakeCorners(() => unit, nhwc)).look(s.gray, s.width, s.height)
+    expect(look.quad).not.toBeNull()
+    expect(look.score).toBeGreaterThan(0.76)
+    const found = flatToQuad(look.quad!).map((p) => ({ x: p.x * s.width, y: p.y * s.height })) as unknown as Quad
+    expect(iou(found, s.truth!, s.width, s.height)).toBeGreaterThan(0.9)
+  })
+
+  it('reports no page when no corner shows', async () => {
+    const s = scenes.find((x) => x.name === 'no-page')!
+    const look = await createMlDetector(fakeCorners(() => null, true)).look(s.gray, s.width, s.height)
     expect(look.quad).toBeNull()
   })
 })

@@ -64,3 +64,20 @@ export function marksBesideOriginals(docs: Doc[]): Doc[] {
   }
   return out
 }
+
+const bare = (name: string) => name.trim().replace(/\.pdf$/i, '')
+const sameFolder = (a: Doc, b: Doc) => (a.caseId ?? null) === (b.caseId ?? null) && (a.clientId ?? null) === (b.clientId ?? null)
+
+// The original and its newest marked copy, whichever of the two is given. Null when there is no pair.
+export function markedPair(doc: Doc, docs: Doc[]): { original: Doc; marked: Doc } | null {
+  if (MARKED.test(bare(doc.name))) {
+    const stem = stemOf(bare(doc.name).replace(MARKED, ''))
+    const original = docs.find((d) => !MARKED.test(bare(d.name)) && sameFolder(d, doc) && stemOf(d.name) === stem)
+    return original ? { original, marked: doc } : null
+  }
+  const stem = stemOf(doc.name)
+  const copies = docs
+    .filter((d) => MARKED.test(bare(d.name)) && sameFolder(d, doc) && stemOf(bare(d.name).replace(MARKED, '')) === stem)
+    .sort(byNewest)
+  return copies[0] ? { original: doc, marked: copies[0] } : null
+}

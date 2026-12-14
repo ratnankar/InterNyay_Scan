@@ -6,8 +6,8 @@ import type { Shot } from '@/ocr/fileSource'
 import { newId } from '@/utils/format'
 
 // Markup on a document that already exists (a saved InterNyay document, or a PDF or photo from the
-// phone). It is kept apart from the scan being edited (`useDraft`), and it never leaves the phone:
-// the original document is not changed and nothing is uploaded.
+// phone). It is kept apart from the scan being edited (`useDraft`). The marks live only here until a copy is
+// saved (src/pdf/saveMarked.ts); the original document is never changed.
 type Marks = Pick<EditPage, 'strokes' | 'texts'>
 // One change to one page, so Undo and Redo can step through the changes made across the whole document.
 type Entry = { id: string; before: Marks; after: Marks }
@@ -25,8 +25,6 @@ type MarkupState = {
   updatePage: (id: string, patch: Partial<EditPage>) => void
   // A change drawn on a page: kept for Undo.
   commit: (id: string, next: Marks) => void
-  // Marks set by the full-screen page editor. Its own Undo history ends there, so this page's steps are dropped.
-  replaceMarks: (id: string, next: Marks) => void
   undo: () => void
   redo: () => void
   reset: () => void
@@ -96,12 +94,6 @@ export const useMarkup = create<MarkupState>((set, get) => ({
       const entry: Entry = { id, before: { strokes: page.strokes, texts: page.texts }, after: next }
       return { pages: apply(s.pages, id, next), history: [...s.history, entry].slice(-HISTORY_LIMIT), future: [] }
     }),
-  replaceMarks: (id, next) =>
-    set((s) => ({
-      pages: apply(s.pages, id, next),
-      history: s.history.filter((e) => e.id !== id),
-      future: s.future.filter((e) => e.id !== id),
-    })),
   undo: () =>
     set((s) => {
       const entry = s.history[s.history.length - 1]
