@@ -591,7 +591,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   segmentPillSlide: {
     transitionProperty: 'transform',
     transitionDuration: '250ms',
-    transitionTimingFunction: 'cubic-bezier(0.77, 0, 0.175, 1)',
+    transitionTimingFunction: 'ease-in-out',
   },
   segmentLabel: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.inkSoft },
   segmentLabelActive: { color: colors.ink, fontFamily: fonts.sansSemi },
