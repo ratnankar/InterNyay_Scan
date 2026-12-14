@@ -158,11 +158,7 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
           if (points.length === 0) return
           points.push(p.x, p.y)
           const q = px(p)
-          live.modify((cur) => {
-            'worklet'
-            cur.push(q[0], q[1])
-            return cur
-          })
+          live.set([...live.get(), q[0], q[1]])
         } else if (action === 'eraser') eraseTo(last, p)
         else liveShape.set(shapeAt(start, p).map(stagePath))
         last = p
@@ -464,7 +460,7 @@ export default function MarkupDocument() {
   const saveCopy = async () => {
     setSaving(true)
     try {
-      await saveMarkedCopy(useMarkup.getState().pages, useMarkup.getState().name)
+      await saveMarkedCopy(useMarkup.getState().pages, useMarkup.getState().name, docId ? { docId } : undefined)
     } catch (e) {
       Alert.alert('Could not save a copy', userMessage(e, 'Please try again.'))
     } finally {

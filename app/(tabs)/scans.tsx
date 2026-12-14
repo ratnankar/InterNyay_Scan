@@ -14,7 +14,7 @@ import { discardPending, type ScanRow } from '@/upload/pending'
 import { useUploadProgress } from '@/upload/progress'
 import { runUpload } from '@/upload/run'
 import { usePendingRows } from '@/upload/usePending'
-import { byNewest, matchesDoc, searchPlaceholder, type SearchIn } from '@/utils/docSearch'
+import { byNewest, marksBesideOriginals, matchesDoc, searchPlaceholder, type SearchIn } from '@/utils/docSearch'
 import { formatDateTime, isoDate } from '@/utils/format'
 import { PAGE_SIZE, usePaged } from '@/utils/usePaged'
 
@@ -55,14 +55,14 @@ export default function MyScans() {
 
   const items = useMemo(
     () =>
-      (documents.data ?? []).filter((d) => {
+      marksBesideOriginals((documents.data ?? []).filter((d) => {
         if (d.source !== 'MOBILE_SCAN') return false
         if (category !== null && d.type !== category) return false
         if (dates.from && (!d.date || d.date < dates.from)) return false
         if (dates.to && (!d.date || d.date > dates.to)) return false
         return matchesDoc(d, search, mode, { clientNames, caseTitles })
       })
-        .sort(byNewest),
+        .sort(byNewest)),
     [documents.data, search, mode, category, dates.from, dates.to, clientNames, caseTitles],
   )
   const paged = usePaged(items, `${search}|${mode.client}|${mode.case}|${category}|${range}`)

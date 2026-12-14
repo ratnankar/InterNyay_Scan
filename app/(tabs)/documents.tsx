@@ -7,7 +7,7 @@ import type { Doc } from '@/api/types'
 import { DocActions } from '@/components/DocActions'
 import { DocRow } from '@/components/DocRow'
 import { Chip, EmptyState, ListLabel, Screen, SearchBar, SkeletonRows } from '@/components/ui'
-import { byNewest, matchesDoc, searchPlaceholder, type SearchIn } from '@/utils/docSearch'
+import { byNewest, marksBesideOriginals, matchesDoc, searchPlaceholder, type SearchIn } from '@/utils/docSearch'
 import { PAGE_SIZE, usePaged } from '@/utils/usePaged'
 import { space, useStyles, useTheme } from '@/theme'
 
@@ -23,11 +23,11 @@ export default function Documents() {
 
   const items = useMemo(
     () =>
-      (documents.data ?? []).filter((d) => {
+      marksBesideOriginals((documents.data ?? []).filter((d) => {
         if (scansOnly && d.source !== 'MOBILE_SCAN') return false
         return matchesDoc(d, search, mode, { clientNames, caseTitles })
       })
-        .sort(byNewest),
+        .sort(byNewest)),
     [documents.data, search, scansOnly, mode, clientNames, caseTitles],
   )
   const paged = usePaged(items, `${search}|${mode.client}|${mode.case}|${scansOnly}`)

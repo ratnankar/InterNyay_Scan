@@ -50,7 +50,7 @@ export function DocActions({ doc, onClose }: { doc: Doc | null; onClose: () => v
         // Opens the PDF in the viewer with the Markup tools already up.
         setBusy(true)
         const file = await downloadDocument(doc)
-        router.push({ pathname: '/pdf', params: { uri: file.uri, name: doc.name, edit: '1' } })
+        router.push({ pathname: '/pdf', params: { uri: file.uri, name: doc.name, edit: '1', docId: doc.id, caseId: doc.caseId != null ? String(doc.caseId) : '', clientId: doc.clientId != null ? String(doc.clientId) : '', docType: doc.type ?? '' } })
       } else if (id === 'rename') {
         setName(doc.name)
         setRenaming(true)

@@ -1,11 +1,12 @@
 import { router, useLocalSearchParams } from 'expo-router'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { FlatList, StyleSheet, View } from 'react-native'
 import { useFolderDocuments } from '@/api/queries'
 import type { Doc } from '@/api/types'
 import { DocActions } from '@/components/DocActions'
 import { DocRow } from '@/components/DocRow'
 import { Button, EmptyState, Header, Screen, SkeletonRows } from '@/components/ui'
+import { byNewest, marksBesideOriginals } from '@/utils/docSearch'
 import { startScan } from '@/pipeline/useScanFlow'
 import { space, useStyles } from '@/theme'
 
@@ -18,6 +19,7 @@ export default function Folder() {
   const clientId = params.clientId ? Number(params.clientId) : null
   const docs = useFolderDocuments(kind, id)
   const [selected, setSelected] = useState<Doc | null>(null)
+  const items = useMemo(() => marksBesideOriginals([...(docs.data ?? [])].sort(byNewest)), [docs.data])
 
   const scanHere = () => {
     if (kind === 'case') void startScan('camera', { caseId: id, caseTitle: title, clientId })
@@ -28,7 +30,7 @@ export default function Folder() {
     <Screen edges={['top', 'bottom']}>
       <Header title={title} onBack={() => router.back()} />
       <FlatList
-        data={docs.data ?? []}
+        data={items}
         keyExtractor={(d) => d.id}
         contentContainerStyle={styles.content}
         renderItem={({ item }) => <DocRow doc={item} onMore={() => setSelected(item)} />}

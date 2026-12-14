@@ -100,7 +100,7 @@ const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, 
 export default function PdfViewer() {
   const { colors, type } = useTheme()
   const styles = useStyles(makeStyles)
-  const { uri, name, edit } = useLocalSearchParams<{ uri: string; name?: string; edit?: string }>()
+  const { uri, name, edit, docId, caseId, clientId, docType } = useLocalSearchParams<{ uri: string; name?: string; edit?: string; docId?: string; caseId?: string; clientId?: string; docType?: string }>()
   const { width } = useWindowDimensions()
   const [pages, setPages] = useState<PageImage[] | null>(null)
   const [failed, setFailed] = useState(false)
@@ -382,11 +382,7 @@ export default function PdfViewer() {
             if (d.action === 'free') {
               d.points.push(p.x, p.y)
               const q = px(d.page, p)
-              liveInk.modify((cur) => {
-                'worklet'
-                cur.push(q[0], q[1])
-                return cur
-              })
+              liveInk.set([...liveInk.get(), q[0], q[1]])
             } else if (d.action === 'eraser') {
               eraseTo(d, d.last, p)
               setInk((cur) => ({ page: d.page, ink: { ...cur.ink, touch } }))
@@ -525,7 +521,11 @@ export default function PdfViewer() {
   const saveCopy = async () => {
     setSaving(true)
     try {
-      await saveMarkedCopy(useMarkup.getState().pages, name ?? 'Document')
+      await saveMarkedCopy(
+        useMarkup.getState().pages,
+        name ?? 'Document',
+        docId ? { docId, caseId: caseId ? Number(caseId) : null, clientId: clientId ? Number(clientId) : null, type: docType || null } : undefined,
+      )
     } catch (e) {
       Alert.alert('Could not save a copy', userMessage(e, 'Please try again.'))
     } finally {

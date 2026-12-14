@@ -52,7 +52,7 @@ Markup works on documents that already exist, not only on scans being made: Mark
 
 - The pages are drawn as private pictures in the cache (`markupShots` in `src/ocr/fileSource.ts`) and scroll one under the other. Tap a page to open the same Markup editor on it (`/annotate?src=markup`).
 - Nothing is uploaded and nothing is written to the original: the downloaded PDF, the file on the phone and the PDF on the InterNyay web app are left exactly as they were. Marks live only in the `useMarkup` store, which is emptied when the screen closes and on sign-out.
-- Save a copy draws every page with its marks into a new PDF named "<name> (marked).pdf" in the cache and opens the share sheet, so it can be saved to the phone or sent. Leaving without saving asks first.
+- Save a copy draws every page with its marks into a new PDF named "<name> (marked).pdf", kept on the phone (Open / Share). When the markup started from a saved InterNyay document, the same pages are also uploaded as a new document with that document's case, client and type, and every document list shows it directly above the original (`marksBesideOriginals` in `src/utils/docSearch.ts`, matched by the "(marked)" name). If the upload fails it waits in My Scans for retry. The original is never changed. Leaving without saving asks first.
 - Like the scan editor, this is not in the web build, which shows a notice.
 
 ## Camera

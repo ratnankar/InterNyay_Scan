@@ -415,11 +415,7 @@ export default function Annotate() {
           if (points.length === 0) return
           points.push(p.x, p.y)
           const q = px(p)
-          live.modify((cur) => {
-            'worklet'
-            cur.push(q[0], q[1])
-            return cur
-          })
+          live.set([...live.get(), q[0], q[1]])
         } else if (action === 'eraser') {
           eraseTo(last, p)
         } else if (action === 'shape') {
@@ -427,11 +423,7 @@ export default function Annotate() {
         } else if (action === 'lasso') {
           lasso.push(p.x, p.y)
           const q = px(p)
-          lassoPx.modify((cur) => {
-            'worklet'
-            cur.push(q[0], q[1])
-            return cur
-          })
+          lassoPx.set([...lassoPx.get(), q[0], q[1]])
         } else if (action === 'move') {
           moved = { x: p.x - start.x, y: p.y - start.y }
           setShift(moved)
