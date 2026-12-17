@@ -19,7 +19,7 @@ import {
 } from '@shopify/react-native-skia'
 import { File } from 'expo-file-system'
 import * as ImageManipulator from 'expo-image-manipulator'
-import { detectDocument, rgbaToGray } from './autoCrop'
+import { detectDocument, rgbaToGray, rgbaToRgb } from './autoCrop'
 import { flatToQuad } from './frames'
 import { loadDocModel } from './mlDetect'
 import { MIN_PAGE_SCORE, detectNative } from './nativeDetect'
@@ -554,7 +554,7 @@ async function quadFromImage(image: SkImage, edge: number): Promise<Quad | null>
   const model = await loadDocModel()
   if (model) {
     try {
-      const look = await model.look(gray, sw, sh)
+      const look = await model.look(gray, sw, sh, rgbaToRgb(rgba, sw, sh))
       if (look.quad) return scaleQuad(flatToQuad(look.quad), image.width(), image.height())
     } catch {
       // Fall through to the OpenCV and JavaScript searches.

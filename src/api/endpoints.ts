@@ -1,5 +1,5 @@
 import { request } from './http'
-import type { CaseItem, Client, Doc, LoginResponse, PageResult, ScanFilters } from './types'
+import type { CaseItem, Client, Doc, EntryWire, LoginResponse, PageResult, ScanFilters, WorkspaceSync, WorkspaceWire } from './types'
 
 export type AccountType = 'ADVOCATE' | 'ASSOCIATE'
 
@@ -46,4 +46,20 @@ export const documentsApi = {
     }).then(pageWithoutOrders),
   rename: (id: string, name: string) => request<Doc>('PUT', `/documents/${id}/name`, { body: { name } }),
   remove: (id: string) => request<void>('DELETE', `/documents/${id}`),
+}
+
+export const workspaceApi = {
+  changes: (since: number) => request<WorkspaceSync>('GET', '/workspaces', { params: { since } }),
+  saveWorkspace: (w: WorkspaceWire) =>
+    request<WorkspaceWire>('PUT', `/workspaces/${encodeURIComponent(w.id)}`, {
+      body: { name: w.name, caseId: w.caseId, caseTitle: w.caseTitle, createdAt: w.createdAt, updatedAt: w.updatedAt },
+    }),
+  deleteWorkspace: (id: string, at: number) => request<WorkspaceWire>('DELETE', `/workspaces/${encodeURIComponent(id)}`, { params: { at } }),
+  saveEntry: (e: EntryWire) => {
+    const { id, deleted, ...rest } = e
+    void deleted
+    return request<EntryWire>('PUT', `/workspaces/entries/${encodeURIComponent(id)}`, { body: rest })
+  },
+  deleteEntry: (id: string, workspaceId: string, at: number) =>
+    request<EntryWire>('DELETE', `/workspaces/entries/${encodeURIComponent(id)}`, { params: { workspaceId, at } }),
 }

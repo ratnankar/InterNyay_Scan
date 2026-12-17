@@ -24,7 +24,7 @@ const STEPS = [
   { title: 'File it', body: 'Choose the client or case and upload. It becomes searchable.' },
 ]
 
-// Pick a PDF or photo from the phone. A PDF opens in the viewer with the Markup tools up; a photo has one page.
+// Pick a PDF or photo from the phone. A PDF opens in its Workspace; a photo has one page.
 async function markupFromPhone() {
   try {
     const file = await pickOcrFile()
@@ -141,15 +141,15 @@ export default function Home() {
             void markupFromPhone()
           }}
           accessibilityRole="button"
-          accessibilityLabel="Markup. Draw on any PDF or photo from this phone"
+          accessibilityLabel="Workspace. Open any PDF or photo from this phone"
           style={styles.markupRow}
         >
           <View style={styles.markupIcon}>
             <Feather name="edit-3" size={20} color={colors.goldDeep} />
           </View>
           <View style={styles.flex}>
-            <Text style={styles.markupTitle}>Markup</Text>
-            <Text style={type.small}>Draw, highlight and annotate any PDF or photo</Text>
+            <Text style={styles.markupTitle}>Workspace</Text>
+            <Text style={type.small}>Collect excerpts, add notes and draw on any PDF or photo</Text>
           </View>
           <Feather name="chevron-right" size={20} color={colors.inkFaint} />
         </PressScale>

@@ -10,6 +10,17 @@ export function rgbaToGray(rgba: ArrayLike<number>, width: number, height: numbe
   return gray
 }
 
+// Interleaved red, green, blue (no alpha), for the page model.
+export function rgbaToRgb(rgba: ArrayLike<number>, width: number, height: number): Uint8Array {
+  const rgb = new Uint8Array(width * height * 3)
+  for (let i = 0, j = 0, k = 0; i < width * height; i++, j += 4, k += 3) {
+    rgb[k] = rgba[j]
+    rgb[k + 1] = rgba[j + 1]
+    rgb[k + 2] = rgba[j + 2]
+  }
+  return rgb
+}
+
 function otsuThreshold(gray: Uint8Array): number {
   const hist = new Array<number>(256).fill(0)
   for (let i = 0; i < gray.length; i++) hist[gray[i]]++

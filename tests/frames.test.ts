@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { flatToQuad, lookAtLuma, shrinkLuma } from '../src/imaging/frames'
+import { colorFor, readChroma, flatToQuad, lookAtLuma, shrinkLuma } from '../src/imaging/frames'
 import { scaleQuad } from '../src/imaging/geometry'
 import { buildScenes, iou } from './support/scenes'
 
@@ -55,5 +55,36 @@ describe('frame analysis', () => {
     const s = buildScenes().find((x) => x.name === 'no-page')!
     const f = frameOf(s.gray, s.width, s.height, 0)
     expect(lookAtLuma(f.luma, f.stride, f.sw, f.sh).quad).toBeNull()
+  })
+})
+
+describe('colour from camera planes', () => {
+  const plane = (bytes: number[], width: number, height: number, bytesPerRow: number) => ({
+    width,
+    height,
+    bytesPerRow,
+    getPixelBuffer: () => new Uint8Array(bytes).buffer as ArrayBuffer,
+  })
+  const small = { data: new Uint8Array([100, 100, 100, 100]), width: 2, height: 2 }
+
+  it('has no colour for a grey-only frame', () => {
+    expect(readChroma([plane([0], 1, 1, 1)])).toBeNull()
+  })
+
+  it('keeps grey where the colour planes are neutral', () => {
+    const chroma = readChroma([plane([], 2, 2, 2), plane([128, 128], 1, 1, 1), plane([128, 128], 1, 1, 1)])!
+    expect(Array.from(colorFor(small, 1, chroma).slice(0, 3))).toEqual([100, 100, 100])
+  })
+
+  it('reads an interleaved colour plane and pushes red up for a high red sample', () => {
+    const chroma = readChroma([plane([], 2, 2, 2), plane([128, 200, 128, 200], 1, 1, 2)])!
+    const out = colorFor(small, 1, chroma)
+    expect(out[0]).toBeGreaterThan(out[2])
+  })
+
+  it('steps through planes that hold one sample in every two bytes', () => {
+    const chroma = readChroma([plane([], 2, 2, 2), plane([128, 0, 128, 0], 2, 1, 4), plane([200, 0, 200, 0], 2, 1, 4)])!
+    expect(chroma.u.step).toBe(2)
+    expect(colorFor(small, 1, chroma)[0]).toBeGreaterThan(100)
   })
 })

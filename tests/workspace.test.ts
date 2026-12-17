@@ -1,0 +1,185 @@
+import { describe, expect, it } from 'vitest'
+import { hexToHsl, hslToHex, packView, parseSpot, unpackView, inkFields, inkNear, inkPoints, thinInk, anchor, cardHeightFor, cropBox, hasLink, isUsableRect, linkLine, mergeById, nextSlot, normRect, pickWorkspace, tidyExcerptText, topZ } from '../src/workspace/logic'
+import type { Entry, Workspace } from '../src/workspace/types'
+
+const entry = (o: Partial<Entry>): Entry => ({
+  id: 'e', workspaceId: 'w', kind: 'excerpt', body: '', color: null, x: 0, y: 0, w: 100, h: 50, z: 0,
+  docId: null, docName: null, page: null, rx: null, ry: null, rw: null, rh: null, image: null, fromId: null, toId: null,
+  createdAt: 1, updatedAt: 1, deleted: false, ...o,
+})
+const ws = (o: Partial<Workspace>): Workspace => ({ id: 'w', name: '', caseId: null, caseTitle: null, createdAt: 1, updatedAt: 1, deleted: false, ...o })
+
+describe('page rectangles', () => {
+  it('orders the corners whichever way the finger moved', () => {
+    expect(normRect({ x: 0.6, y: 0.5 }, { x: 0.2, y: 0.1 })).toEqual({ x: 0.2, y: 0.1, w: expect.closeTo(0.4), h: expect.closeTo(0.4) })
+  })
+  it('rejects a tap and accepts a real selection', () => {
+    expect(isUsableRect({ x: 0, y: 0, w: 0.01, h: 0.2 }, 400, 600)).toBe(false)
+    expect(isUsableRect({ x: 0, y: 0, w: 0.3, h: 0.05 }, 400, 600)).toBe(true)
+  })
+  it('crops inside the picture', () => {
+    expect(cropBox({ x: 0.5, y: 0.5, w: 0.8, h: 0.8 }, 1000, 2000)).toEqual({ originX: 500, originY: 1000, width: 500, height: 1000 })
+    const tiny = cropBox({ x: 1, y: 1, w: 0, h: 0 }, 100, 100)
+    expect(tiny.width).toBeGreaterThanOrEqual(1)
+    expect(tiny.originX + tiny.width).toBeLessThanOrEqual(100)
+  })
+  it('keeps the shape of a crop within limits', () => {
+    expect(cardHeightFor(480, 120)).toBe(64)
+    expect(cardHeightFor(180, 180)).toBe(180)
+    expect(cardHeightFor(100, 1000)).toBe(360)
+  })
+})
+
+describe('canvas layout', () => {
+  it('puts the first card in the corner and the next one below the lowest', () => {
+    expect(nextSlot([], 'w')).toEqual({ x: 24, y: 24 })
+    const list = [entry({ id: 'a', y: 24, h: 100 }), entry({ id: 'b', y: 200, h: 60 }), entry({ id: 'c', workspaceId: 'other', y: 900 }), entry({ id: 'd', deleted: true, y: 5000 })]
+    expect(nextSlot(list, 'w')).toEqual({ x: 24, y: 276 })
+  })
+  it('ignores links when placing cards', () => {
+    expect(nextSlot([entry({ kind: 'link', y: 9000 })], 'w')).toEqual({ x: 24, y: 24 })
+  })
+  it('raises a card above the others', () => {
+    expect(topZ([entry({ z: 3 }), entry({ id: 'x', z: 7 }), entry({ id: 'y', z: 9, deleted: true })], 'w')).toBe(8)
+  })
+})
+
+describe('links', () => {
+  it('meets the card edge towards the other card', () => {
+    const a = anchor({ x: 0, y: 0, w: 100, h: 50 }, { x: 300, y: 25 })
+    expect(a.x).toBeCloseTo(100)
+    expect(a.y).toBeCloseTo(25)
+    const b = anchor({ x: 0, y: 0, w: 100, h: 50 }, { x: 50, y: 300 })
+    expect(b.y).toBeCloseTo(50)
+    expect(b.x).toBeCloseTo(50)
+  })
+  it('does not fail when both centres are the same', () => {
+    expect(anchor({ x: 0, y: 0, w: 10, h: 10 }, { x: 5, y: 5 })).toEqual({ x: 5, y: 5 })
+  })
+  it('draws a link only while both ends exist', () => {
+    const a = entry({ id: 'a', x: 0, y: 0 })
+    const b = entry({ id: 'b', x: 300, y: 0 })
+    const link = entry({ id: 'l', kind: 'link', fromId: 'a', toId: 'b' })
+    expect(linkLine(link, new Map([['a', a], ['b', b]]))).not.toBeNull()
+    expect(linkLine(link, new Map([['a', a]]))).toBeNull()
+    expect(linkLine(link, new Map([['a', a], ['b', { ...b, deleted: true }]]))).toBeNull()
+  })
+  it('knows a link in either direction', () => {
+    const l = entry({ id: 'l', kind: 'link', fromId: 'a', toId: 'b' })
+    expect(hasLink([l], 'w', 'b', 'a')).toBe(true)
+    expect(hasLink([l], 'w', 'a', 'c')).toBe(false)
+    expect(hasLink([{ ...l, deleted: true }], 'w', 'a', 'b')).toBe(false)
+  })
+})
+
+describe('sync merge', () => {
+  it('takes the newer edit and reports what changed', () => {
+    const local = [{ id: 'a', updatedAt: 5 }, { id: 'b', updatedAt: 9 }]
+    const remote = [{ id: 'a', updatedAt: 7 }, { id: 'b', updatedAt: 3 }, { id: 'c', updatedAt: 1 }]
+    const { merged, changed } = mergeById(local, remote)
+    expect(merged.find((r) => r.id === 'a')?.updatedAt).toBe(7)
+    expect(merged.find((r) => r.id === 'b')?.updatedAt).toBe(9)
+    expect(changed.map((r) => r.id).sort()).toEqual(['a', 'c'])
+  })
+})
+
+describe('choosing a workspace', () => {
+  it('prefers the workspace of the same case', () => {
+    const list = [ws({ id: '1', caseId: 5, updatedAt: 1 }), ws({ id: '2', caseId: 6, updatedAt: 9 })]
+    expect(pickWorkspace(list, 5)?.id).toBe('1')
+  })
+  it('has no match for a case with no workspace yet, so a new one is made', () => {
+    expect(pickWorkspace([ws({ id: '2', caseId: 6 })], 5)).toBeNull()
+  })
+  it('uses the newest live workspace for a document with no case', () => {
+    const list = [ws({ id: '1', updatedAt: 3 }), ws({ id: '2', updatedAt: 8, deleted: true }), ws({ id: '3', updatedAt: 5 })]
+    expect(pickWorkspace(list, null)?.id).toBe('3')
+  })
+})
+
+describe('excerpt text', () => {
+  it('joins lines and repairs hyphenated words', () => {
+    expect(tidyExcerptText('The accused was\narrested at the sta-\ntion on  Monday.\n')).toBe('The accused was arrested at the station on Monday.')
+  })
+})
+
+describe('text card height', () => {
+  it('grows with the text and stays within limits', async () => {
+    const { textCardHeight } = await import('../src/workspace/logic')
+    expect(textCardHeight('', 'note', false)).toBe(72)
+    expect(textCardHeight('x'.repeat(280), 'note', false)).toBeGreaterThan(textCardHeight('x'.repeat(28), 'note', false))
+    expect(textCardHeight('x'.repeat(100000), 'note', true)).toBe(480)
+    expect(textCardHeight('Title', 'heading', false)).toBe(50)
+  })
+})
+
+describe('FingerDraw', () => {
+  it('stores a stroke as a box and points relative to its corner, and gives them back', () => {
+    const f = inkFields([100, 200, 150, 260, 120, 300])
+    expect(f).toMatchObject({ x: 100, y: 200, w: 50, h: 100 })
+    const back = inkPoints({ x: f.x, y: f.y, body: f.body })
+    expect(back).toEqual([100, 200, 150, 260, 120, 300])
+  })
+  it('keeps a long stroke within the point limit and keeps both ends', () => {
+    const pts: number[] = []
+    for (let i = 0; i < 2000; i++) pts.push(i * 3, Math.sin(i / 7) * 40)
+    const thin = thinInk(pts)
+    expect(thin.length / 2).toBeLessThanOrEqual(300)
+    expect(thin.slice(0, 2)).toEqual([0, 0])
+    expect(thin[thin.length - 2]).toBe(1999 * 3)
+  })
+  it('does not fail on a single touch or damaged text', () => {
+    expect(inkFields([5, 5]).w).toBe(1)
+    expect(inkPoints({ x: 0, y: 0, body: 'nonsense' })).toEqual([])
+    expect(inkPoints({ x: 0, y: 0, body: '[1]' })).toEqual([])
+  })
+  it('finds a drawing near a touch', () => {
+    expect(inkNear([0, 0, 100, 0], 50, 8, 10)).toBe(true)
+    expect(inkNear([0, 0, 100, 0], 50, 30, 10)).toBe(false)
+    expect(inkNear([10, 10], 12, 12, 5)).toBe(true)
+  })
+})
+
+describe('colours', () => {
+  it('converts between HSL and hex', () => {
+    expect(hslToHex(0, 100, 50)).toBe('#FF0000')
+    expect(hslToHex(120, 100, 25)).toBe('#008000')
+    expect(hslToHex(0, 0, 100)).toBe('#FFFFFF')
+    expect(hexToHsl('#0000FF')).toEqual({ h: 240, s: 100, l: 50 })
+    expect(hexToHsl('#808080')).toMatchObject({ s: 0, l: 50 })
+    expect(hexToHsl('nonsense')).toEqual({ h: 0, s: 0, l: 0 })
+  })
+  it('gives back the colour it was made from, within rounding', () => {
+    const back = hslToHex(...(Object.values(hexToHsl('#3A8FD6')) as [number, number, number]))
+    const d = (a: string, b: string) => Math.abs(parseInt(a, 16) - parseInt(b, 16))
+    expect(d(back.slice(1, 3), '3A')).toBeLessThanOrEqual(3)
+    expect(d(back.slice(3, 5), '8F')).toBeLessThanOrEqual(3)
+    expect(d(back.slice(5, 7), 'D6')).toBeLessThanOrEqual(3)
+  })
+})
+
+describe('remembering the place in a document', () => {
+  const tops = [{ top: 8, height: 400 }, { top: 420, height: 400 }, { top: 832, height: 400 }]
+  it('returns to the same spot even when the pane is narrower', () => {
+    const cam = { x: -30, y: -(500 * 1.5), s: 1.5 }
+    const spot = packView(cam, tops, 300)!
+    expect(spot.page).toBe(1)
+    expect(spot.frac).toBeCloseTo(0.2)
+    const narrower = tops.map((t) => ({ top: t.top / 2, height: t.height / 2 }))
+    const back = unpackView(spot, narrower, 150)!
+    expect(back.s).toBe(1.5)
+    expect(back.x).toBeCloseTo(-15)
+    expect(-back.y / back.s).toBeCloseTo(210 + 0.2 * 200)
+  })
+  it('has no spot for an empty document or an unknown page', () => {
+    expect(packView({ x: 0, y: 0, s: 1 }, [], 300)).toBeNull()
+    expect(unpackView({ page: 9, frac: 0, s: 1, xr: 0 }, tops, 300)).toBeNull()
+  })
+  it('reads saved text safely', () => {
+    expect(parseSpot(null)).toBeNull()
+    expect(parseSpot('{oops')).toBeNull()
+    expect(parseSpot('{"page":1,"frac":0.5,"s":2,"xr":-0.1}')).toEqual({ page: 1, frac: 0.5, s: 2, xr: -0.1, layout: 'split', strip: false, ws: false })
+    expect(parseSpot('{"page":-1,"frac":0.5,"s":2,"xr":0}')).toBeNull()
+    expect(parseSpot('{"page":0,"frac":0,"s":1,"xr":0,"layout":"board","strip":true,"ws":true}')).toMatchObject({ layout: 'board', strip: true, ws: true })
+  })
+})

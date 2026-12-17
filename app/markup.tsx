@@ -452,7 +452,7 @@ export default function MarkupDocument() {
 
   return (
     <Screen edges={['top']}>
-      <Header title={name.length > 0 ? name : 'Markup'} leftTitle onBack={leave} />
+      <Header title={name.length > 0 ? name : 'Workspace'} leftTitle onBack={leave} />
       {load.status === 'loading' ? (
         <View style={styles.center}>
           <ActivityIndicator color={colors.bar} size="large" />
@@ -526,7 +526,7 @@ export default function MarkupDocument() {
             ) : null}
           </View>
           <MarkupTray
-            title="Markup"
+            title="Workspace"
             drawer
             open={drawerOpen}
             onToggleOpen={() => {

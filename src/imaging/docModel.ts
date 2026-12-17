@@ -18,6 +18,12 @@ export function docModelSource(): ModelSource | null {
 // 'nnapi' / 'android-gpu' / 'core-ml' are faster but do not run every model; the CPU (empty list) always works.
 export const DOC_MODEL_DELEGATES: ('nnapi' | 'android-gpu' | 'core-ml' | 'metal')[] = []
 
+// Channel order of a colour input. DocAligner's own code reads pictures with OpenCV (blue, green, red).
+export const DOC_MODEL_CHANNELS: 'bgr' | 'rgb' = 'bgr'
+
+// Tried once when the model first loads, and used only if it gives the same answer as the CPU and is clearly faster.
+export const DOC_MODEL_TRIAL_DELEGATES: Record<string, ('nnapi' | 'android-gpu' | 'core-ml' | 'metal')[]> = { android: ['android-gpu'], ios: ['core-ml'] }
+
 // How float32 inputs are scaled: 'unit' is 0..1 (DocAligner), 'signed' is -1..1. uint8 inputs are always passed as 0..255.
 export const DOC_MODEL_INPUT_RANGE: 'unit' | 'signed' = 'unit'
 

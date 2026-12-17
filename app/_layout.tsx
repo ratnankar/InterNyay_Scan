@@ -15,6 +15,8 @@ import { clearPreviewMemo } from '@/imaging/usePreview'
 import { useDraft } from '@/store/draft'
 import { useMarkup } from '@/store/markup'
 import { useSession } from '@/store/session'
+import { useWorkspaces } from '@/store/workspace'
+import { startWorkspaceSync } from '@/workspace/sync'
 import { useSettings } from '@/store/settings'
 import { useTheme } from '@/theme'
 import { startupCleanup } from '@/upload/pending'
@@ -50,9 +52,13 @@ export default function RootLayout() {
       queryClient.clear()
       useDraft.getState().reset()
       useMarkup.getState().reset()
+      useWorkspaces.setState({ loaded: false, workspaces: [], entries: [] })
       clearPreviewMemo()
     }
   }, [status])
+
+  // Workspaces are saved on the phone and synced to InterNyay while signed in.
+  useEffect(() => (status === 'signedIn' ? startWorkspaceSync() : undefined), [status])
 
   useEffect(() => {
     void SystemUI.setBackgroundColorAsync(colors.paper).catch(() => undefined)
@@ -80,6 +86,8 @@ export default function RootLayout() {
             <Stack.Screen name="ocr" />
             <Stack.Screen name="markup" />
             <Stack.Screen name="pdf" />
+            <Stack.Screen name="workspaces" />
+            <Stack.Screen name="workspace" />
             <Stack.Screen name="folder" />
           </Stack.Protected>
           <Stack.Protected guard={status === 'signedOut'}>

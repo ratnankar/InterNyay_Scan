@@ -59,3 +59,42 @@ export type ScanFilters = {
   from?: string | null
   to?: string | null
 }
+
+// Workspace sync (see src/workspace). The server uses the same shapes as the app, with `deleted` for removed rows.
+export type WorkspaceWire = {
+  id: string
+  name: string
+  caseId: number | null
+  caseTitle: string | null
+  createdAt: number
+  updatedAt: number
+  deleted: boolean
+}
+
+export type EntryWire = {
+  id: string
+  workspaceId: string
+  kind: 'excerpt' | 'note' | 'heading' | 'link' | 'ink'
+  body: string
+  color: string | null
+  x: number
+  y: number
+  w: number
+  h: number
+  z: number
+  docId: string | null
+  docName: string | null
+  page: number | null
+  rx: number | null
+  ry: number | null
+  rw: number | null
+  rh: number | null
+  image: string | null
+  fromId: string | null
+  toId: string | null
+  createdAt: number
+  updatedAt: number
+  deleted: boolean
+}
+
+export type WorkspaceSync = { workspaces: WorkspaceWire[]; entries: EntryWire[] }

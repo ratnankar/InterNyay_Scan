@@ -228,7 +228,7 @@ export function MarkupTray({ title, onCancel, onDone, tool, onTool, color = '#FF
           }}
           hitSlop={{ top: 10, bottom: 6, left: 40, right: 40 }}
           accessibilityRole="button"
-          accessibilityLabel={open ? 'Hide markup tools' : 'Show markup tools'}
+          accessibilityLabel={open ? 'Hide workspace tools' : 'Show workspace tools'}
           accessibilityState={{ expanded: open }}
           style={styles.handleHit}
         >

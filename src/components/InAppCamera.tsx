@@ -12,7 +12,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { Button } from '@/components/ui'
 import { MAX_PAGES } from '@/constants'
 import { type Quad, shareUnderBox } from '@/imaging/geometry'
-import { type LumaLook, fineLuma, flatToQuad, lookAtLuma, nativeLuma } from '@/imaging/frames'
+import { type LumaLook, colorFor, fineFactor, fineLuma, flatToQuad, lookAtLuma, nativeLuma, readChroma } from '@/imaging/frames'
 import { quadToView } from '@/imaging/live'
 import { createLiveTracker } from '@/imaging/liveTracker'
 import { type MlDetector, loadDocModel } from '@/imaging/mlDetect'
@@ -31,6 +31,7 @@ const GOLD = '#D8B856'
 const SHADE = 'rgba(255,255,255,0.16)'
 // The same box as on the Crop screen: tinted area, outline and round corner handles.
 const BOX_FILL = 'rgba(22,56,111,0.14)'
+const STEADY_GAP = 260
 const BOX_STROKE = 2.5
 const HANDLE_RADIUS = 9.5
 const HANDLE_BORDER = 3
@@ -80,6 +81,8 @@ export function InAppCamera() {
   // JavaScript search are the fallback while it has not, or when no model is set up.
   const ml = useRef<MlDetector | null>(null)
   const mlReady = useSharedValue(false)
+  // Once the page outline is steady the camera looks less often: the outline holds, and the phone cools down
+  const steadyNow = useSharedValue(false)
   const lastRun = useSharedValue(0)
   const lastLook = useRef(0)
   // The latest page outline the camera showed (0..1 of the frame), kept for the shutter.
@@ -172,12 +175,14 @@ export function InAppCamera() {
       const now = Date.now()
       const out = tracker.look(view, look.score, now)
       searching.value = !out.found
+      steadyNow.value = out.steady
       if (lastLook.current > 0) glide.value = Math.min(140, Math.max(55, (now - lastLook.current) * 0.3))
       lastLook.current = now
       if (out.clear) {
         seen.current = null
         aim(null, false)
         setSteady(false)
+        steadyNow.value = false
         setFound(false)
         return
       }
@@ -186,17 +191,17 @@ export function InAppCamera() {
       setSteady(out.steady)
       setFound(out.found)
     },
-    [tracker, aim, glide, searching, detecting, width, previewHeight],
+    [tracker, aim, glide, searching, steadyNow, detecting, width, previewHeight],
   )
 
   const deliverNative = useCallback(
-    async (data: Uint8Array, w: number, h: number) => {
+    async (data: Uint8Array, w: number, h: number, rgb: Uint8Array | null) => {
       try {
         const model = ml.current
         let look: LumaLook | null = null
         if (model) {
           try {
-            look = await model.look(data, w, h)
+            look = await model.look(data, w, h, rgb)
           } catch {
             // A model that fails is switched off for this session; the other searches take over.
             ml.current = null
@@ -231,17 +236,21 @@ export function InAppCamera() {
       'worklet'
       try {
         const now = Date.now()
-        if (!detecting.value || now - lastRun.value < 70) return
+        if (!detecting.value || now - lastRun.value < (steadyNow.value ? STEADY_GAP : 70)) return
         const viaNative = (native || mlReady.value) && assist.value === 0
         if (viaNative && inflight.value && now - lastRun.value < 350) return
         lastRun.value = now
-        const plane = frame.getPlanes()[0]
+        const planes = frame.getPlanes()
+        const plane = planes[0]
         const luma = new Uint8Array(plane.getPixelBuffer())
         if (viaNative) {
           // The model only needs about 320 px; OpenCV is given the larger frame.
           const small = mlReady.value ? fineLuma(luma, plane.bytesPerRow, plane.width, plane.height) : nativeLuma(luma, plane.bytesPerRow, plane.width, plane.height)
+          // The model was trained on colour pictures, so it is given the colour planes when the frame has them
+          const chroma = mlReady.value ? readChroma(planes) : null
+          const rgb = chroma ? colorFor(small, fineFactor(plane.width, plane.height), chroma) : null
           inflight.value = true
-          scheduleOnRN(deliverNative, small.data, small.width, small.height)
+          scheduleOnRN(deliverNative, small.data, small.width, small.height, rgb)
           return
         }
         if (assist.value > 0) assist.value -= 1
@@ -251,7 +260,7 @@ export function InAppCamera() {
         frame.dispose()
       }
     },
-    [detecting, lastRun, searching, assist, inflight, native, mlReady, deliverJs, deliverNative],
+    [detecting, lastRun, searching, assist, inflight, native, mlReady, steadyNow, deliverJs, deliverNative],
   )
 
   const frameOutput = useFrameOutput({ targetResolution: CommonResolutions.VGA_4_3, pixelFormat: 'yuv', enablePhysicalBufferRotation: true, onFrame })

@@ -1,5 +1,5 @@
 import { orderQuad, refineOn } from './autoCrop'
-import { DOC_MODEL_DELEGATES, DOC_MODEL_INPUT_RANGE, DOC_MODEL_THRESHOLD, docModelSource } from './docModel'
+import { DOC_MODEL_CHANNELS, DOC_MODEL_DELEGATES, DOC_MODEL_INPUT_RANGE, DOC_MODEL_THRESHOLD, DOC_MODEL_TRIAL_DELEGATES, docModelSource } from './docModel'
 import type { LumaLook } from './frames'
 import type { Point, Quad } from './geometry'
 import type { Tensor, TfliteModel } from 'react-native-fast-tflite'
@@ -264,29 +264,63 @@ function inputLayout(t: Tensor): Layout {
   return nchw ? { nchw, channels: s[1], height: s[2], width: s[3] } : { nchw, height: s[1], width: s[2], channels: s[3] }
 }
 
-// A grey picture (the camera's luma) made into the model's input: resized by bilinear sampling, the one grey value
-// repeated into every colour channel.
-export function buildInput(gray: Uint8Array, gw: number, gh: number, tensor: Tensor, range: 'unit' | 'signed' = DOC_MODEL_INPUT_RANGE): ArrayBuffer {
+// The sampling of one picture size onto another (which two source pixels, and how much of each, for every output
+// column and row). The same few sizes come back on every camera frame, so it is worked out once.
+type Axis = { i0: Int32Array; i1: Int32Array; f: Float32Array }
+const axes = new Map<string, Axis>()
+function axis(src: number, dst: number): Axis {
+  const key = `${src}>${dst}`
+  let a = axes.get(key)
+  if (!a) {
+    const i0 = new Int32Array(dst)
+    const i1 = new Int32Array(dst)
+    const f = new Float32Array(dst)
+    for (let d = 0; d < dst; d++) {
+      const s = Math.min(src - 1, Math.max(0, ((d + 0.5) * src) / dst - 0.5))
+      i0[d] = Math.floor(s)
+      i1[d] = Math.min(src - 1, i0[d] + 1)
+      f[d] = s - i0[d]
+    }
+    a = { i0, i1, f }
+    if (axes.size > 8) axes.clear()
+    axes.set(key, a)
+  }
+  return a
+}
+
+// A picture made into the model's input, resized by bilinear sampling. With a colour picture (interleaved red, green,
+// blue) the model sees colour, in the order DOC_MODEL_CHANNELS says; without one, the one grey value is repeated into
+// every colour channel.
+export function buildInput(gray: Uint8Array, gw: number, gh: number, tensor: Tensor, range: 'unit' | 'signed' = DOC_MODEL_INPUT_RANGE, rgb?: Uint8Array | null): ArrayBuffer {
   const { nchw, width, height, channels } = inputLayout(tensor)
   const float = tensor.dataType === 'float32'
   if (!float && tensor.dataType !== 'uint8') throw new Error(`Unsupported model input type ${tensor.dataType}.`)
   const plane = width * height
   const out = float ? new Float32Array(plane * channels) : new Uint8Array(plane * channels)
+  const colour = !!rgb && channels === 3 && rgb.length >= gw * gh * 3
+  const ax = axis(gw, width)
+  const ay = axis(gh, height)
+  const scale = float ? (range === 'signed' ? 1 / 127.5 : 1 / 255) : 1
+  const shift = float && range === 'signed' ? -1 : 0
+  const src = colour ? (rgb as Uint8Array) : gray
+  const per = colour ? 3 : 1
+  // Which source channel feeds each model channel
+  const pick = colour ? (DOC_MODEL_CHANNELS === 'bgr' ? [2, 1, 0] : [0, 1, 2]) : [0, 0, 0, 0]
   for (let y = 0; y < height; y++) {
-    const sy = Math.min(gh - 1, Math.max(0, ((y + 0.5) * gh) / height - 0.5))
-    const y0 = Math.floor(sy)
-    const y1 = Math.min(gh - 1, y0 + 1)
-    const fy = sy - y0
+    const r0 = ay.i0[y] * gw
+    const r1 = ay.i1[y] * gw
+    const fy = ay.f[y]
     for (let x = 0; x < width; x++) {
-      const sx = Math.min(gw - 1, Math.max(0, ((x + 0.5) * gw) / width - 0.5))
-      const x0 = Math.floor(sx)
-      const x1 = Math.min(gw - 1, x0 + 1)
-      const fx = sx - x0
-      const top = gray[y0 * gw + x0] * (1 - fx) + gray[y0 * gw + x1] * fx
-      const bottom = gray[y1 * gw + x0] * (1 - fx) + gray[y1 * gw + x1] * fx
-      const v = top * (1 - fy) + bottom * fy
-      const value = float ? (range === 'signed' ? v / 127.5 - 1 : v / 255) : Math.round(v)
-      for (let c = 0; c < channels; c++) out[nchw ? c * plane + y * width + x : (y * width + x) * channels + c] = value
+      const x0 = ax.i0[x]
+      const x1 = ax.i1[x]
+      const fx = ax.f[x]
+      for (let c = 0; c < channels; c++) {
+        const ch = pick[c] ?? 0
+        const top = src[(r0 + x0) * per + ch] * (1 - fx) + src[(r0 + x1) * per + ch] * fx
+        const bottom = src[(r1 + x0) * per + ch] * (1 - fx) + src[(r1 + x1) * per + ch] * fx
+        const v = top * (1 - fy) + bottom * fy
+        out[nchw ? c * plane + y * width + x : (y * width + x) * channels + c] = float ? v * scale + shift : Math.round(v)
+      }
     }
   }
   return out.buffer as ArrayBuffer
@@ -369,8 +403,9 @@ export function readMask(buffer: ArrayBuffer, tensor: Tensor): { prob: Float32Ar
 // ---- Detector -----------------------------------------------------------------------------------------
 
 export type MlDetector = {
-  // The page in a grey picture, as the camera's look (corners as 0..1 of the picture). quad null: no page.
-  look(gray: Uint8Array, width: number, height: number): Promise<LumaLook>
+  // The page in a picture, as the camera's look (corners as 0..1 of the picture). quad null: no page. The grey picture
+  // always comes; the same picture in colour (interleaved red, green, blue) is used by the model when it is given.
+  look(gray: Uint8Array, width: number, height: number, rgb?: Uint8Array | null): Promise<LumaLook>
 }
 
 function distanceMoved(a: Quad, b: Quad): number {
@@ -384,9 +419,9 @@ export function createMlDetector(model: TfliteModel): MlDetector {
   const output = model.outputs[0]
   if (!input || !output) throw new Error('The page model has no input or output.')
   return {
-    async look(gray, width, height) {
+    async look(gray, width, height, rgb) {
       const none: LumaLook = { quad: null, score: 0, width, height }
-      const result = await model.run([buildInput(gray, width, height, input)])
+      const result = await model.run([buildInput(gray, width, height, input, DOC_MODEL_INPUT_RANGE, rgb)])
       let page: MaskPage | null
       let mw: number
       let mh: number
@@ -414,6 +449,74 @@ export function createMlDetector(model: TfliteModel): MlDetector {
   }
 }
 
+// ---- Faster hardware ----
+
+// Whether two outputs of the same model are the same answer (a phone's GPU can run a model and quietly get it wrong).
+export function outputsAgree(a: ArrayBuffer, b: ArrayBuffer, tolerance = 0.05): boolean {
+  const x = new Float32Array(a)
+  const y = new Float32Array(b)
+  if (x.length !== y.length || x.length === 0) return false
+  let worst = 0
+  for (let i = 0; i < x.length; i++) {
+    if (!Number.isFinite(y[i])) return false
+    worst = Math.max(worst, Math.abs(x[i] - y[i]))
+  }
+  return worst <= tolerance
+}
+
+// A made-up picture with a page-like bright rectangle, used to compare the CPU with a faster delegate.
+function probePicture(): { gray: Uint8Array; rgb: Uint8Array; w: number; h: number } {
+  const w = 96
+  const h = 72
+  const gray = new Uint8Array(w * h)
+  const rgb = new Uint8Array(w * h * 3)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const page = x > 14 && x < 80 && y > 10 && y < 62
+      const v = page ? 215 : 70 + (x % 7)
+      gray[y * w + x] = v
+      rgb[(y * w + x) * 3] = page ? 220 : 60
+      rgb[(y * w + x) * 3 + 1] = page ? 214 : 70
+      rgb[(y * w + x) * 3 + 2] = page ? 205 : 80
+    }
+  }
+  return { gray, rgb, w, h }
+}
+
+const RUNS = 3
+async function timeRuns(model: TfliteModel, input: ArrayBuffer): Promise<number> {
+  const start = Date.now()
+  for (let i = 0; i < RUNS; i++) await model.run([input])
+  return (Date.now() - start) / RUNS
+}
+
+// The model on the phone's GPU (or neural engine) when that gives the same answer as the CPU and is clearly faster;
+// otherwise the CPU model. Decided once, when the model loads.
+async function fasterModel(source: NonNullable<ReturnType<typeof docModelSource>>, cpu: TfliteModel, load: (s: typeof source, d: ('nnapi' | 'android-gpu' | 'core-ml' | 'metal')[]) => Promise<TfliteModel>): Promise<TfliteModel> {
+  try {
+    const os = (require('react-native') as { Platform: { OS: string } }).Platform.OS
+    const tries = DOC_MODEL_TRIAL_DELEGATES[os] ?? []
+    if (tries.length === 0 || !cpu.inputs[0]) return cpu
+    const p = probePicture()
+    const input = buildInput(p.gray, p.w, p.h, cpu.inputs[0], DOC_MODEL_INPUT_RANGE, p.rgb)
+    const base = await cpu.run([input])
+    const cpuMs = await timeRuns(cpu, input)
+    for (const name of tries) {
+      try {
+        const alt = await load(source, [name])
+        const got = await alt.run([input])
+        if (!outputsAgree(base[0], got[0])) continue
+        if ((await timeRuns(alt, input)) * 1.25 < cpuMs) return alt
+      } catch {
+        // This hardware cannot run the model: the CPU does.
+      }
+    }
+  } catch {
+    // Any trouble in the trial leaves the CPU model in charge.
+  }
+  return cpu
+}
+
 // ---- Loading ------------------------------------------------------------------------------------------
 
 let loading: Promise<MlDetector | null> | undefined
@@ -426,8 +529,9 @@ export function loadDocModel(): Promise<MlDetector | null> {
       const source = docModelSource()
       if (source === null) return null
       try {
-        const { loadTensorflowModel } = require('react-native-fast-tflite') as typeof import('react-native-fast-tflite')
-        const model = await loadTensorflowModel(source, DOC_MODEL_DELEGATES)
+        const { loadTensorflowModel: load } = require('react-native-fast-tflite') as typeof import('react-native-fast-tflite')
+        const cpu = await load(source, DOC_MODEL_DELEGATES)
+        const model = await fasterModel(source, cpu, load)
         return createMlDetector(model)
       } catch {
         return null

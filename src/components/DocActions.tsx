@@ -23,7 +23,7 @@ export function DocActions({ doc, onClose }: { doc: Doc | null; onClose: () => v
     { id: 'preview', label: 'Preview PDF', icon: 'eye' },
     { id: 'share', label: 'Share or save PDF', icon: 'share-2' },
     { id: 'text', label: 'Read text (OCR)', icon: 'type' },
-    { id: 'markup', label: 'Markup', icon: 'edit-3' },
+    { id: 'markup', label: 'Workspace', icon: 'edit-3' },
     { id: 'rename', label: 'Rename', icon: 'edit-2' },
     { id: 'delete', label: 'Delete', icon: 'trash-2', danger: true },
   ]
@@ -47,7 +47,7 @@ export function DocActions({ doc, onClose }: { doc: Doc | null; onClose: () => v
       } else if (id === 'text') {
         router.push({ pathname: '/ocr', params: { docId: doc.id, name: doc.name } })
       } else if (id === 'markup') {
-        // Opens the PDF in the viewer with the Markup tools already up.
+        // Opens the document's Workspace: the PDF next to the workspace canvas, with the tools up.
         setBusy(true)
         const file = await downloadDocument(doc)
         router.push({ pathname: '/pdf', params: { uri: file.uri, name: doc.name, edit: '1', docId: doc.id, caseId: doc.caseId != null ? String(doc.caseId) : '', clientId: doc.clientId != null ? String(doc.clientId) : '', docType: doc.type ?? '' } })

@@ -98,3 +98,23 @@ When a document has a marked copy (or is one), the PDF viewer shows an Original 
 ## Markup drawing (no flash)
 
 In the PDF viewer (`app/pdf.tsx`) and the Markup list (`app/markup.tsx`), strokes are drawn straight onto the page with Skia as vector paths, instead of redrawing the page as a new picture after every stroke and swapping it in. Strokes show at once, stay sharp at any zoom and no longer flash. The saved copy is still rendered from the same strokes (`renderToFile`). Touches that move less than 0.75 px are skipped, and the live ink stays up one frame after the pen is lifted so the committed stroke is drawn before it goes. The highlighter on screen is a plain 45% yellow; the saved PDF multiplies it with the page, so text under it stays darker there.
+
+## Workspace (LiquidText style)
+
+The pencil on a document (and the Workspace row on the home tab) opens the document's **Workspace**: a strip of the case's documents on the left, the PDF in the middle and the workspace canvas on the right, with one tool bar underneath. The `<>` handle switches between both, only the PDF, or only the workspace.
+
+- **Room:** the document strip is closed on a phone (sidebar button on the bar opens it), the bar can be hidden (down arrow, a pencil button brings it back) and `<>` shows both, only the PDF or only the workspace.
+- **Text Select:** drag a rectangle over text or a picture in the PDF. It is cropped, its text is read (OCR) and it lands on the canvas as an excerpt card with its source. The blue arrow on a card scrolls the PDF to that page.
+- **New InkBox** (next to Text Select; press and hold for a heading): a small note card.
+- **Pen, Highlighter, Eraser and the colour button:** with one in hand, a finger marks the PDF on the PDF and draws on the canvas on the canvas (two fingers move and zoom). Tap the pen again to put it down. The colour button opens 24 colours and your own colours (made with three sliders, kept on the phone). A copy of the PDF with the marks can be saved (download icon in the title bar); the original is never changed.
+- **Add Photo (+ in the strip):** take a picture or pick one; it becomes a picture card.
+- **Remembered:** each document opens where you left it (page, zoom, and the Workspace layout), and each canvas opens where you left it.
+- **Sync:** saved on the phone first (SQLite) and synced to InterNyay (`/api/workspaces`, backend migration `V81__workspaces.sql`). Newest edit wins; works offline. Profile > Open my workspaces lists them all.
+- Code: `app/pdf.tsx`, `src/components/WorkspaceBoard.tsx`, `src/workspace/*`, `src/store/workspace.ts`, `app/workspaces.tsx`, `app/workspace.tsx`.
+
+## Page detector: speed and accuracy notes
+
+- The model gets a **colour** picture (BGR, as DocAligner was trained). Photos pass colour from the decoded image; the live camera builds it from the frame's colour planes. Frames without colour planes fall back to grey.
+- On first load the app tries the platform accelerator (Android GPU, iOS Core ML), keeps it only if its output matches the CPU and it is more than 1.25x faster; otherwise it stays on the CPU.
+- The camera looks every 70 ms while the page outline is moving and every 260 ms once it is steady.
+- Resampling tables are cached, so the per-look work is lighter.

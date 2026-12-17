@@ -46,9 +46,65 @@ export function nativeLuma(luma: Uint8Array, stride: number, sw: number, sh: num
   return shrinkLuma(luma, stride, sw, sh, factor)
 }
 
+// ---- Colour for the page model ----
+
+type ChromaPlane = { data: Uint8Array; stride: number; step: number; offset: number }
+export type Chroma = { u: ChromaPlane; v: ChromaPlane }
+type PlaneLike = { width: number; height: number; bytesPerRow: number; getPixelBuffer(): ArrayBuffer }
+
+// The colour planes of a camera frame, or null for a grey-only frame. Two layouts exist: separate blue and red planes
+// (Android, one byte per sample or one in every two) and one interleaved plane (iPhone: blue, red, blue, red...).
+export function readChroma(planes: PlaneLike[]): Chroma | null {
+  if (planes.length < 2) return null
+  const p1 = planes[1]
+  const b1 = new Uint8Array(p1.getPixelBuffer())
+  if (planes.length >= 3) {
+    const p2 = planes[2]
+    const b2 = new Uint8Array(p2.getPixelBuffer())
+    return {
+      u: { data: b1, stride: p1.bytesPerRow, step: p1.bytesPerRow >= p1.width * 1.75 ? 2 : 1, offset: 0 },
+      v: { data: b2, stride: p2.bytesPerRow, step: p2.bytesPerRow >= p2.width * 1.75 ? 2 : 1, offset: 0 },
+    }
+  }
+  return { u: { data: b1, stride: p1.bytesPerRow, step: 2, offset: 0 }, v: { data: b1, stride: p1.bytesPerRow, step: 2, offset: 1 } }
+}
+
+// The shrunk grey frame in colour: interleaved red, green, blue at the same size. `factor` is how many frame pixels
+// one shrunk pixel covers; the colour planes have half the frame's resolution.
+export function colorFor(small: { data: Uint8Array; width: number; height: number }, factor: number, chroma: Chroma): Uint8Array {
+  const { width, height, data } = small
+  const out = new Uint8Array(width * height * 3)
+  const half = factor >> 1
+  const read = (pl: ChromaPlane, cx: number, cy: number) => {
+    const v = pl.data[cy * pl.stride + cx * pl.step + pl.offset]
+    return v === undefined ? 128 : v
+  }
+  for (let y = 0; y < height; y++) {
+    const cy = (y * factor + half) >> 1
+    for (let x = 0; x < width; x++) {
+      const cx = (x * factor + half) >> 1
+      const luma = data[y * width + x]
+      const cb = read(chroma.u, cx, cy) - 128
+      const cr = read(chroma.v, cx, cy) - 128
+      const k = (y * width + x) * 3
+      const r = luma + 1.402 * cr
+      const g = luma - 0.344 * cb - 0.714 * cr
+      const b = luma + 1.772 * cb
+      out[k] = r < 0 ? 0 : r > 255 ? 255 : r
+      out[k + 1] = g < 0 ? 0 : g > 255 ? 255 : g
+      out[k + 2] = b < 0 ? 0 : b > 255 ? 255 : b
+    }
+  }
+  return out
+}
+
+// How many frame pixels one pixel of the frame fineLuma gives covers.
+export function fineFactor(sw: number, sh: number): number {
+  return Math.max(1, Math.floor(Math.max(sw, sh) / FINE_LONG_EDGE))
+}
+
 export function fineLuma(luma: Uint8Array, stride: number, sw: number, sh: number): { data: Uint8Array; width: number; height: number } {
-  const factor = Math.max(1, Math.floor(Math.max(sw, sh) / FINE_LONG_EDGE))
-  return shrinkLuma(luma, stride, sw, sh, factor)
+  return shrinkLuma(luma, stride, sw, sh, fineFactor(sw, sh))
 }
 
 // The page is searched on a half-size copy of the small frame (4x fewer pixels, which is what makes each look cheap

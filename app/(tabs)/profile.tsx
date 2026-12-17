@@ -1,3 +1,4 @@
+import { router } from 'expo-router'
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { clearDownloads } from '@/api/files'
 import { Avatar, Button, Card, Screen, Segmented } from '@/components/ui'
@@ -54,6 +55,11 @@ export default function Profile() {
             </Text>
             {user?.advocateName ? <Text style={type.small} numberOfLines={1}>{`Associate of ${user.advocateName}`}</Text> : null}
           </View>
+        </Card>
+
+        <Text style={[type.heading, styles.section]}>Workspaces</Text>
+        <Card style={styles.settings}>
+          <Button label="Open my workspaces" icon="layout" variant="secondary" onPress={() => router.push('/workspaces')} />
         </Card>
 
         <Text style={[type.heading, styles.section]}>Appearance</Text>

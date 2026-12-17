@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildInput, convexHull, cornersToPage, createMlDetector, hullToQuad, isCornerHeatmap, maskToPage, readCorners, readMask } from '../src/imaging/mlDetect'
+import { buildInput, outputsAgree, convexHull, cornersToPage, createMlDetector, hullToQuad, isCornerHeatmap, maskToPage, readCorners, readMask } from '../src/imaging/mlDetect'
 import { flatToQuad } from '../src/imaging/frames'
 import type { Quad } from '../src/imaging/geometry'
 import { buildScenes, iou, pageQuad } from './support/scenes'
@@ -78,6 +78,21 @@ describe('model input and output', () => {
     const out = new Uint8Array(buildInput(gray, 8, 4, tensor([1, 2, 2, 3], 'uint8')))
     expect(out.length).toBe(12)
     expect(Array.from(out)).toEqual(new Array(12).fill(200))
+  })
+
+  it('feeds colour in blue, green, red order when a colour picture comes with it', () => {
+    const gray = new Uint8Array(4 * 4).fill(100)
+    const rgb = new Uint8Array(4 * 4 * 3)
+    for (let i = 0; i < 16; i++) rgb.set([10, 20, 30], i * 3)
+    const out = new Uint8Array(buildInput(gray, 4, 4, tensor([1, 2, 2, 3], 'uint8'), 'unit', rgb))
+    expect(Array.from(out.slice(0, 3))).toEqual([30, 20, 10])
+  })
+
+  it('compares two model outputs with a tolerance', () => {
+    const a = new Float32Array([0, 0.5, 1]).buffer as ArrayBuffer
+    expect(outputsAgree(a, new Float32Array([0.01, 0.52, 0.99]).buffer as ArrayBuffer)).toBe(true)
+    expect(outputsAgree(a, new Float32Array([0.5, 0.5, 1]).buffer as ArrayBuffer)).toBe(false)
+    expect(outputsAgree(a, new Float32Array([0, 0.5]).buffer as ArrayBuffer)).toBe(false)
   })
 
   it('writes NCHW float32 input scaled to 0..1', () => {

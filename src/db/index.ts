@@ -25,6 +25,19 @@ export function getDb(): Promise<SQLite.SQLiteDatabase> {
           updated_at TEXT NOT NULL,
           server_id TEXT
         );
+        CREATE TABLE IF NOT EXISTS ws_workspaces (
+          id TEXT PRIMARY KEY NOT NULL,
+          json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          dirty INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS ws_entries (
+          id TEXT PRIMARY KEY NOT NULL,
+          workspace_id TEXT NOT NULL,
+          json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          dirty INTEGER NOT NULL DEFAULT 0
+        );
       `)
       return db
     })()
@@ -45,5 +58,5 @@ export async function kvSet(key: string, value: string): Promise<void> {
 
 export async function wipeLocalData(): Promise<void> {
   const db = await getDb()
-  await db.execAsync('DELETE FROM scans; DELETE FROM kv;')
+  await db.execAsync('DELETE FROM scans; DELETE FROM kv; DELETE FROM ws_workspaces; DELETE FROM ws_entries;')
 }
