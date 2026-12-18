@@ -248,10 +248,19 @@ export function ListLabel({ title, shown, total }: { title: string; shown: numbe
   )
 }
 
+// Reanimated CSS-animation keys are not valid RN-Web style props, so keep them out of StyleSheet.create.
+const skeletonPulse = {
+  animationName: { from: { opacity: 0.55 }, to: { opacity: 1 } },
+  animationDuration: '800ms',
+  animationIterationCount: 'infinite',
+  animationDirection: 'alternate',
+  animationTimingFunction: 'ease-in-out',
+} as unknown as ViewStyle
+
 function Skeleton({ style }: { style?: StyleProp<ViewStyle> }) {
   const styles = useStyles(makeStyles)
   const reduced = useReducedMotion()
-  return <Animated.View style={[styles.skeleton, !reduced && styles.skeletonPulse, style]} />
+  return <Animated.View style={[styles.skeleton, !reduced && skeletonPulse, style]} />
 }
 
 export function SkeletonRows({ count = 4 }: { count?: number }) {
@@ -528,13 +537,6 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   emptyAction: { marginTop: space.md, alignSelf: 'center' },
   listLabel: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
   skeleton: { backgroundColor: colors.line, borderRadius: radius.sm },
-  skeletonPulse: {
-    animationName: { from: { opacity: 0.55 }, to: { opacity: 1 } },
-    animationDuration: '800ms',
-    animationIterationCount: 'infinite',
-    animationDirection: 'alternate',
-    animationTimingFunction: 'ease-in-out',
-  },
   skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, marginBottom: space.sm },
   skeletonIcon: { width: 42, height: 42, borderRadius: radius.md },
   skeletonLines: { flex: 1, gap: space.sm },

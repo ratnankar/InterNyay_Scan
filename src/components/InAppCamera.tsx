@@ -18,6 +18,8 @@ import { createLiveTracker } from '@/imaging/liveTracker'
 import { type MlDetector, loadDocModel } from '@/imaging/mlDetect'
 import { lookNative, nativeAvailable } from '@/imaging/nativeDetect'
 import { importFromGallery, pageFromPhoto } from '@/pipeline/importPages'
+import { idSheetPage } from '@/pipeline/idSheet'
+import { CARDS_PER_SHEET } from '@/imaging/idSheet'
 import type { EditPage } from '@/pipeline/types'
 import { useDraft } from '@/store/draft'
 import { fonts, radius, space, useTheme } from '@/theme'
@@ -63,6 +65,9 @@ export function InAppCamera() {
   const cameraRef = useRef<CameraRef>(null)
   const { append, retake, mode: requested } = useLocalSearchParams<{ append?: string; retake?: string; mode?: string }>()
   const added = useRef<string[]>([])
+  // ID card mode puts the front and the back of a card on one sheet: the first shot opens a sheet, the second
+  // shot goes on the same sheet, and a third one starts a new sheet.
+  const sheet = useRef<{ id: string; cards: EditPage[] } | null>(null)
   const [mode, setMode] = useState<Mode>(requested === 'id' ? 'id' : 'auto')
   const [torch, setTorch] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -305,6 +310,30 @@ export function InAppCamera() {
 
   const room = () => (retake ? 1 : MAX_PAGES - useDraft.getState().pages.length)
 
+  // The sheet that still has a free side, if the draft still has it.
+  const openSheet = () => {
+    const open = sheet.current
+    if (!open || open.cards.length >= CARDS_PER_SHEET) return null
+    return useDraft.getState().pages.some((p) => p.id === open.id) ? open : null
+  }
+
+  // Puts an ID card shot on a sheet: on the open one when there is one, otherwise on a new page.
+  const placeCard = async (card: EditPage) => {
+    const draft = useDraft.getState()
+    const open = openSheet()
+    if (open) {
+      const cards = [...open.cards, card]
+      const page = await idSheetPage(cards, draft.sessionId)
+      draft.replacePage(open.id, page)
+      added.current = added.current.map((id) => (id === open.id ? page.id : id))
+      sheet.current = { id: page.id, cards }
+      return
+    }
+    const page = await idSheetPage([card], draft.sessionId)
+    register([page])
+    sheet.current = { id: page.id, cards: [card] }
+  }
+
   const finish = useCallback(() => {
     const draft = useDraft.getState()
     if (draft.pages.length === 0) {
@@ -356,7 +385,8 @@ export function InAppCamera() {
 
   const capture = async () => {
     if (busy) return
-    if (room() <= 0) {
+    // The back of a card goes on the sheet that is already there, so it needs no room for a new page.
+    if (room() <= 0 && !(mode === 'id' && openSheet())) {
       Alert.alert('Page limit reached', `A scan can have up to ${MAX_PAGES} pages.`)
       return
     }
@@ -372,6 +402,16 @@ export function InAppCamera() {
       const live = seen.current
       const hint = mode === 'auto' && live && Date.now() - live.at < SEEN_MS && Math.abs(live.ratio / (photoW / photoH) - 1) < 0.03 ? live.quad : null
       const page = await pageFromPhoto(`file://${photo.filePath}`, useDraft.getState().sessionId, crop, mode === 'auto', hint)
+      if (mode === 'id') {
+        if (retake) {
+          useDraft.getState().replacePage(retake, await idSheetPage([page], useDraft.getState().sessionId))
+          router.back()
+        } else {
+          await placeCard(page)
+        }
+        success()
+        return
+      }
       if (retake) {
         useDraft.getState().replacePage(retake, page)
         if (mode === 'manual') router.replace({ pathname: '/crop', params: { id: page.id, manual: '1' } })
@@ -419,6 +459,7 @@ export function InAppCamera() {
   const pick = (next: Mode) => {
     if (next === mode) return
     tap()
+    sheet.current = null
     setMode(next)
   }
 

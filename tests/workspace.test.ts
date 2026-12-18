@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hexToHsl, hslToHex, packView, parseSpot, unpackView, inkFields, inkNear, inkPoints, thinInk, anchor, cardHeightFor, cropBox, hasLink, isUsableRect, linkLine, mergeById, nextSlot, normRect, pickWorkspace, tidyExcerptText, topZ } from '../src/workspace/logic'
+import { allSourceMarks, markAt, centerCamera, clampCardSize, contentBounds, fitCamera, focusParam, focusView, hexToHsv, hsvToHex, isHexColor, linkCurve, normalizeHex, parseFocus, readableOn, sourceMarks, hexToHsl, hslToHex, packView, parseSpot, unpackView, inkFields, inkNear, inkPoints, thinInk, anchor, cardHeightFor, cropBox, hasLink, isUsableRect, linkLine, mergeById, nextSlot, normRect, pickWorkspace, tidyExcerptText, topZ } from '../src/workspace/logic'
 import type { Entry, Workspace } from '../src/workspace/types'
 
 const entry = (o: Partial<Entry>): Entry => ({
@@ -181,5 +181,129 @@ describe('remembering the place in a document', () => {
     expect(parseSpot('{"page":1,"frac":0.5,"s":2,"xr":-0.1}')).toEqual({ page: 1, frac: 0.5, s: 2, xr: -0.1, layout: 'split', strip: false, ws: false })
     expect(parseSpot('{"page":-1,"frac":0.5,"s":2,"xr":0}')).toBeNull()
     expect(parseSpot('{"page":0,"frac":0,"s":1,"xr":0,"layout":"board","strip":true,"ws":true}')).toMatchObject({ layout: 'board', strip: true, ws: true })
+  })
+})
+
+describe('colour wheel maths', () => {
+  it('round trips through HSV', () => {
+    for (const hex of ['#FF3B30', '#16386F', '#34C759', '#FFFFFF', '#000000', '#7A3E00']) {
+      const { h, s, v } = hexToHsv(hex)
+      const back = hexToHsv(hsvToHex(h, s, v))
+      expect(Math.abs(back.v - v)).toBeLessThanOrEqual(1)
+      expect(Math.abs(back.s - s)).toBeLessThanOrEqual(2)
+    }
+  })
+  it('gives pure primaries', () => {
+    expect(hsvToHex(0, 100, 100)).toBe('#FF0000')
+    expect(hsvToHex(120, 100, 100)).toBe('#00FF00')
+    expect(hsvToHex(240, 100, 100)).toBe('#0000FF')
+    expect(hsvToHex(0, 0, 100)).toBe('#FFFFFF')
+    expect(hsvToHex(200, 50, 0)).toBe('#000000')
+  })
+  it('normalises typed hex values', () => {
+    expect(normalizeHex('f80')).toBe('#FF8800')
+    expect(normalizeHex(' #1a2b3c ')).toBe('#1A2B3C')
+    expect(normalizeHex('12345')).toBeNull()
+    expect(isHexColor('#12ABef')).toBe(true)
+    expect(isHexColor('red')).toBe(false)
+  })
+  it('picks a readable text colour', () => {
+    expect(readableOn('#FFE27A')).toBe('#0A1628')
+    expect(readableOn('#16386F')).toBe('#FFFFFF')
+  })
+})
+
+describe('source focus', () => {
+  const e = { page: 3, rx: 0.1, ry: 0.25, rw: 0.5, rh: 0.125 }
+  it('round trips a source position', () => {
+    const f = parseFocus(focusParam(e))
+    expect(f?.page).toBe(2)
+    expect(f?.rect?.x).toBeCloseTo(0.1)
+    expect(f?.rect?.h).toBeCloseTo(0.125)
+  })
+  it('accepts a bare page and rejects rubbish', () => {
+    expect(parseFocus('1')).toEqual({ page: 0, rect: null })
+    expect(parseFocus('x')).toBeNull()
+    expect(parseFocus('0')).toBeNull()
+    expect(parseFocus('')).toBeNull()
+  })
+  it('keeps the rectangle on the page', () => {
+    expect(parseFocus('2:0.8:0.9:0.5:0.5')?.rect).toEqual({ x: 0.8, y: 0.9, w: expect.closeTo(0.2), h: expect.closeTo(0.1) })
+  })
+  it('centres the source rectangle on screen', () => {
+    const tops = [{ top: 8, height: 502 }, { top: 522, height: 502 }]
+    const v = focusView({ page: 1, rect: { x: 0.25, y: 0.5, w: 0.5, h: 0.1 } }, tops, { w: 400, h: 600 }, { pageWidth: 384, gutter: 8 }, { x: 0, y: 0, s: 1 })
+    expect(v).not.toBeNull()
+    const cx = 8 + 0.5 * 384
+    const cy = 522 + 1 + 0.55 * 500
+    expect((v?.x ?? 0) + cx * (v?.s ?? 1)).toBeCloseTo(200)
+    expect((v?.y ?? 0) + cy * (v?.s ?? 1)).toBeCloseTo(252)
+  })
+  it('goes to the top of the page when there is no rectangle', () => {
+    const v = focusView({ page: 1, rect: null }, [{ top: 8, height: 100 }, { top: 120, height: 100 }], { w: 400, h: 600 }, { pageWidth: 384, gutter: 8 }, { x: 0, y: 0, s: 2 })
+    expect(v?.y).toBe(-120 * 2 + 16)
+  })
+  it('returns nothing for a page that is not there', () => {
+    expect(focusView({ page: 5, rect: null }, [], { w: 400, h: 600 }, { pageWidth: 384, gutter: 8 }, { x: 0, y: 0, s: 1 })).toBeNull()
+  })
+  it('lists the sources on a page of one document', () => {
+    const list = [
+      entry({ id: 'a', docId: 'd1', page: 2, rx: 0.1, ry: 0.1, rw: 0.3, rh: 0.1 }),
+      entry({ id: 'b', docId: 'd2', page: 2, rx: 0.1, ry: 0.1, rw: 0.3, rh: 0.1 }),
+      entry({ id: 'c', docId: null, docName: 'Local', page: 2, rx: 0.2, ry: 0.2, rw: 0.3, rh: 0.1 }),
+      entry({ id: 'd', docId: 'd1', page: 3, rx: 0.1, ry: 0.1, rw: 0.3, rh: 0.1 }),
+      entry({ id: 'e', docId: 'd1', page: 2, rx: 0.1, ry: 0.1, rw: 0.3, rh: 0.1, deleted: true }),
+    ]
+    expect(sourceMarks(list, 'w', 'd1', 'Doc', 1).map((m) => m.id)).toEqual(['a'])
+    expect(sourceMarks(list, 'w', null, 'Local', 1).map((m) => m.id)).toEqual(['c'])
+  })
+})
+
+describe('canvas camera', () => {
+  it('measures what is on the canvas', () => {
+    const list = [entry({ id: 'a', x: 10, y: 20, w: 100, h: 50 }), entry({ id: 'b', x: 300, y: 200, w: 100, h: 80 }), entry({ id: 'l', kind: 'link' }), entry({ id: 'z', x: 9999, deleted: true })]
+    expect(contentBounds(list, 'w')).toEqual({ x: 10, y: 20, w: 390, h: 260 })
+    expect(contentBounds([], 'w')).toBeNull()
+  })
+  it('fits and centres a rectangle', () => {
+    const c = fitCamera({ x: 0, y: 0, w: 400, h: 200 }, { w: 400, h: 300 }, 0.3, 2.5)
+    expect(c.s).toBeCloseTo(352 / 400)
+    expect(c.x + 200 * c.s).toBeCloseTo(200)
+    expect(c.y + 100 * c.s).toBeCloseTo(150)
+    expect(fitCamera({ x: 0, y: 0, w: 10, h: 10 }, { w: 400, h: 300 }, 0.3, 2.5).s).toBe(2.5)
+  })
+  it('centres a card without changing zoom', () => {
+    const c = centerCamera({ x: 100, y: 100, w: 100, h: 60 }, { w: 300, h: 400 }, 1)
+    expect(c).toEqual({ s: 1, x: 0, y: 70 })
+  })
+  it('keeps resized cards within limits', () => {
+    expect(clampCardSize(20, 20, 'note')).toEqual({ w: 110, h: 56 })
+    expect(clampCardSize(9000, 9000, 'excerpt')).toEqual({ w: 520, h: 720 })
+    expect(clampCardSize(200, 10, 'heading').h).toBe(36)
+  })
+  it('bends a link towards its ends', () => {
+    const c = linkCurve({ x: 0, y: 0 }, { x: 200, y: 0 })
+    expect(c.mid.x).toBeCloseTo(100)
+    expect(c.mid.y).toBeCloseTo(0)
+    expect(c.c1.y).toBe(0)
+  })
+})
+
+describe('source marks on the document', () => {
+  const list = [
+    entry({ id: 'a', docId: 'd1', page: 1, rx: 0.1, ry: 0.1, rw: 0.5, rh: 0.5 }),
+    entry({ id: 'b', docId: 'd1', page: 1, rx: 0.2, ry: 0.2, rw: 0.1, rh: 0.1 }),
+    entry({ id: 'c', docId: 'd1', page: 4, rx: 0.2, ry: 0.2, rw: 0.1, rh: 0.1 }),
+    entry({ id: 'n', kind: 'note', docId: 'd1', page: 1, rx: 0.2, ry: 0.2, rw: 0.1, rh: 0.1 }),
+    entry({ id: 'x', docId: 'd2', page: 1, rx: 0.2, ry: 0.2, rw: 0.1, rh: 0.1 }),
+  ]
+  it('lists every excerpt of the open document with its page', () => {
+    expect(allSourceMarks(list, 'w', 'd1', 'Doc').map((m) => [m.id, m.page])).toEqual([['a', 0], ['b', 0], ['c', 3]])
+  })
+  it('finds the smallest mark under a touch', () => {
+    const marks = allSourceMarks(list, 'w', 'd1', 'Doc').filter((m) => m.page === 0)
+    expect(markAt(marks, 0.25, 0.25)).toBe('b')
+    expect(markAt(marks, 0.5, 0.5)).toBe('a')
+    expect(markAt(marks, 0.9, 0.9)).toBeNull()
   })
 })

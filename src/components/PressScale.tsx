@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, type GestureResponderEvent, type PressableProps, type StyleProp, type ViewStyle } from 'react-native'
+import { Platform, Pressable, StyleSheet, type GestureResponderEvent, type PressableProps, type StyleProp, type ViewStyle } from 'react-native'
 import Animated, { useReducedMotion } from 'react-native-reanimated'
 
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable)
+// Web uses a plain Pressable (CSS transition handled by the browser); native uses Reanimated's CSS transition.
+const AnimatedPressable = Platform.OS === 'web' ? Pressable : Animated.createAnimatedComponent(Pressable)
 
 type Props = Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyle> }
 
