@@ -47,8 +47,9 @@ const MAX_ZOOM = 5
 const STEP = 1.5
 const WS_BLUE = '#2F80ED'
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
-const PAGE_PX = 2400
-const PAGE_MAX_HEIGHT = 3400
+// A page picture is decoded to ~4 bytes per pixel, so these caps keep one page near 18 MB instead of 33 MB.
+const PAGE_PX = 1800
+const PAGE_MAX_HEIGHT = 2550
 const ERASE_REACH = 14
 const ERASE_MARK = 'rgba(255,59,48,0.55)'
 
@@ -268,6 +269,8 @@ export default function PdfViewer() {
           if (!alive) return discard(page.uri)
           drawn.push(page.uri)
           setPages((cur) => [...(cur ?? []), page])
+          // Let the native side free the last page's bitmap before the next one is drawn.
+          await new Promise((r) => setTimeout(r, 40))
         }
       } catch {
         if (alive) setFailed(true)
@@ -1195,7 +1198,7 @@ export default function PdfViewer() {
                 item={item}
                 index={index}
                 count={pages.length}
-                near={Math.abs(index - hud.page) <= 2}
+                near={Math.abs(index - hud.page) <= 1}
                 top={tops.current[index].top}
                 w={pageWidth}
                 h={tops.current[index].height}
