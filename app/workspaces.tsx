@@ -71,7 +71,7 @@ export default function Workspaces() {
           <Button label="Create" onPress={make} disabled={name.trim().length === 0} />
         </View>
       ) : null}
-      <FlatList
+      <FlatList showsVerticalScrollIndicator={false}
         data={rows}
         keyExtractor={(r) => r.w.id}
         contentContainerStyle={rows.length === 0 ? styles.emptyWrap : styles.list}

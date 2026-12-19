@@ -39,7 +39,7 @@ export default function Profile() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         <Text style={type.title} accessibilityRole="header">
           Profile
         </Text>

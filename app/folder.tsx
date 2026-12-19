@@ -29,7 +29,7 @@ export default function Folder() {
   return (
     <Screen edges={['top', 'bottom']}>
       <Header title={title} onBack={() => router.back()} />
-      <FlatList
+      <FlatList showsVerticalScrollIndicator={false}
         data={items}
         keyExtractor={(d) => d.id}
         contentContainerStyle={styles.content}

@@ -16,7 +16,7 @@ export const PRESET_COLORS = [
 ]
 
 const OWN_KEY = 'ws_own_colors'
-const MAX_OWN = 18
+const MAX_OWN = 8
 
 async function loadOwn(): Promise<string[]> {
   try {
@@ -69,11 +69,7 @@ export function ColorPopup({ value, onPick, onClose, title = 'Colour' }: Props) 
     tap()
     store([made, ...own.filter((c) => c !== made)].slice(0, MAX_OWN))
     onPick(made)
-  }
-
-  const useOnce = () => {
-    tap()
-    onPick(made)
+    setMaking(false)
   }
 
   const forget = (c: string) => {
@@ -135,8 +131,12 @@ export function ColorPopup({ value, onPick, onClose, title = 'Colour' }: Props) 
         ) : null}
       </View>
       <ScrollView style={{ maxHeight: Math.max(220, screenH * 0.62) }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        <Text style={styles.label}>Ready colours</Text>
-        <View style={styles.grid}>{PRESET_COLORS.map((c) => swatch(c))}</View>
+        {making ? null : (
+          <>
+            <Text style={styles.label}>Ready colours</Text>
+            <View style={styles.grid}>{PRESET_COLORS.map((c) => swatch(c))}</View>
+          </>
+        )}
         <Text style={styles.label}>My colours</Text>
         <View style={styles.grid}>
           {own.map((c) => swatch(c, true))}
@@ -147,6 +147,7 @@ export function ColorPopup({ value, onPick, onClose, title = 'Colour' }: Props) 
           </PressScale>
         </View>
         {own.length === 0 && !making ? <Text style={styles.empty}>Tap + to mix a colour of your own on the colour wheel.</Text> : null}
+        {own.length >= MAX_OWN && making ? <Text style={styles.empty}>You can keep 8 colours. A new one replaces the oldest.</Text> : null}
         {making ? (
           <View style={styles.maker}>
             <ColorWheel size={wheelSize} hue={h} saturation={s} value={v} color={made} onChange={(nh, ns) => { setH(nh); setS(ns) }} />
@@ -180,15 +181,10 @@ export function ColorPopup({ value, onPick, onClose, title = 'Colour' }: Props) 
                 accessibilityLabel="Colour code"
               />
             </View>
-            <View style={styles.makeRow}>
-              <PressScale onPress={useOnce} style={[styles.btn, styles.btnGhost]} accessibilityRole="button" accessibilityLabel="Use this colour">
-                <Text style={styles.btnText}>Use</Text>
-              </PressScale>
-              <PressScale onPress={keep} style={[styles.btn, styles.btnMain]} accessibilityRole="button" accessibilityLabel="Use and save this colour">
-                <Feather name="bookmark" size={15} color="#FFFFFF" />
-                <Text style={styles.btnText}>Use and save</Text>
-              </PressScale>
-            </View>
+            <PressScale onPress={keep} style={[styles.btn, styles.btnMain]} accessibilityRole="button" accessibilityLabel="Use this colour and keep it in my colours">
+              <Feather name="check" size={16} color="#FFFFFF" />
+              <Text style={styles.btnText}>Use</Text>
+            </PressScale>
           </View>
         ) : null}
       </ScrollView>
@@ -216,8 +212,7 @@ const styles = StyleSheet.create({
   makeRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   preview: { width: 40, height: 40, borderRadius: 20, borderWidth: 2, borderColor: '#FFFFFF' },
   hexInput: { flex: 1, height: 40, borderRadius: 12, paddingHorizontal: 12, backgroundColor: 'rgba(255,255,255,0.1)', color: '#FFFFFF', fontFamily: fonts.sansMedium, fontSize: 15 },
-  btn: { flex: 1, height: 40, borderRadius: 20, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
-  btnGhost: { backgroundColor: 'rgba(255,255,255,0.14)' },
+  btn: { height: 44, borderRadius: 20, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
   btnMain: { backgroundColor: '#2F80ED' },
   btnText: { fontFamily: fonts.sansSemi, fontSize: 14, color: '#FFFFFF' },
 })

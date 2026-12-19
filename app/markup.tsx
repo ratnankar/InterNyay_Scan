@@ -479,7 +479,7 @@ export default function MarkupDocument() {
               })
             }}
           >
-            <ScrollView
+            <ScrollView showsVerticalScrollIndicator={false}
               ref={sideRef}
               horizontal
               scrollEnabled={zoom > 1 && !touching}
@@ -491,7 +491,7 @@ export default function MarkupDocument() {
               }}
               contentContainerStyle={{ width: areaW * zoom }}
             >
-              <FlatList
+              <FlatList showsVerticalScrollIndicator={false}
                 ref={listRef}
                 data={pages}
                 extraData={pen}

@@ -41,7 +41,7 @@ export default function Documents() {
 
   return (
     <Screen>
-      <FlatList
+      <FlatList showsVerticalScrollIndicator={false}
         data={paged.visible}
         keyExtractor={(d) => d.id}
         contentContainerStyle={styles.content}
@@ -59,7 +59,7 @@ export default function Documents() {
               Documents
             </Text>
             <SearchBar value={search} onChangeText={setSearch} placeholder={searchPlaceholder(mode)} />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+            <ScrollView showsVerticalScrollIndicator={false} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
               <Chip icon="user" label="Client" active={mode.client} onPress={() => setMode((m) => ({ client: !m.client, case: false }))} />
               <Chip icon="briefcase" label="Case" active={mode.case} onPress={() => setMode((m) => ({ client: false, case: !m.case }))} />
               <Chip label="Scanned with this app" icon="camera" active={scansOnly} onPress={() => setScansOnly((v) => !v)} />

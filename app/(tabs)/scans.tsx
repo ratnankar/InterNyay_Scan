@@ -104,7 +104,7 @@ export default function MyScans() {
         My Scans
       </Text>
       <SearchBar value={search} onChangeText={setSearch} placeholder={searchPlaceholder(mode)} />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+      <ScrollView showsVerticalScrollIndicator={false} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
         <Chip icon="user" label="Client" active={mode.client} onPress={() => setMode((m) => ({ client: !m.client, case: false }))} />
         <Chip icon="briefcase" label="Case" active={mode.case} onPress={() => setMode((m) => ({ client: false, case: !m.case }))} />
         <Chip icon="tag" label={category ?? 'Category'} active={category !== null} onPress={() => setSheet('category')} onClear={() => setCategory(null)} />
@@ -160,7 +160,7 @@ export default function MyScans() {
 
   return (
     <Screen>
-      <FlatList
+      <FlatList showsVerticalScrollIndicator={false}
         data={paged.visible}
         keyExtractor={(d) => d.id}
         contentContainerStyle={styles.content}

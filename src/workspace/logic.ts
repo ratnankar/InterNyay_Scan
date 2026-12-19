@@ -336,6 +336,7 @@ export function contentBounds(entries: Entry[], workspaceId: string): Rect | nul
   for (const e of entries) {
     if (e.deleted || e.workspaceId !== workspaceId || e.kind === 'link') continue
     if (e.kind === 'ink') {
+      if (e.fromId) continue
       const pts = inkPoints(e)
       for (let i = 0; i + 1 < pts.length; i += 2) {
         minX = Math.min(minX, pts[i])

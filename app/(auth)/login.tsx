@@ -65,7 +65,7 @@ export default function Login() {
     <Screen edges={['top', 'bottom']} style={styles.screen}>
       <StatusBar style="light" />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.brand}>
             <View style={styles.mark}>
               <Seal size={56} tone="light" label="InterNyay Scan" />

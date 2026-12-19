@@ -324,7 +324,7 @@ export default function OcrScreen() {
       <Header title="Read text (OCR)" onBack={() => router.back()} />
 
       {mode === 'text' ? (
-        <ScrollView contentContainerStyle={styles.content}>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
           {draftText.trim().length === 0 ? <Banner tone="info" message="No text was found. Try a clearer, well lit page." /> : null}
           {draftText.length > 0 ? (
             <>
@@ -356,7 +356,7 @@ export default function OcrScreen() {
 
       {reading && items.length > 0 ? (
         <>
-          <ScrollView
+          <ScrollView showsVerticalScrollIndicator={false}
             horizontal
             style={styles.frame}
             contentContainerStyle={{ width: pageW + space.sm * 2 }}
@@ -382,7 +382,7 @@ export default function OcrScreen() {
               maxToRenderPerBatch={3}
               windowSize={7}
               nestedScrollEnabled
-              showsVerticalScrollIndicator
+              showsVerticalScrollIndicator={false}
             />
           </ScrollView>
 

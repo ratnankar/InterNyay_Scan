@@ -238,7 +238,7 @@ export default function Edit() {
         </View>
       ) : null}
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.toolScroll} contentContainerStyle={styles.tools}>
+      <ScrollView showsVerticalScrollIndicator={false} horizontal showsHorizontalScrollIndicator={false} style={styles.toolScroll} contentContainerStyle={styles.tools}>
         <Tool icon={{ set: 'feather', name: 'refresh-ccw' }} label="Retake" onPress={retake} />
         <Tool icon={{ set: 'feather', name: 'crop' }} label="Crop" onPress={crop} />
         <Tool icon={{ set: 'feather', name: 'rotate-cw' }} label="Rotate" onPress={() => rotatePage(page.id)} />
@@ -254,7 +254,7 @@ export default function Edit() {
       </ScrollView>
 
       <View style={styles.stripRow}>
-        <FlatList
+        <FlatList showsVerticalScrollIndicator={false}
           horizontal
           showsHorizontalScrollIndicator={false}
           data={pages}

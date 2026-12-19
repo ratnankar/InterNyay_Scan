@@ -247,7 +247,7 @@ export function PickerSheet<T>({
   return (
     <Sheet visible={visible} title={title} onClose={onClose}>
       {header}
-      <FlatList
+      <FlatList showsVerticalScrollIndicator={false}
         style={styles.list}
         data={items}
         keyExtractor={keyOf}

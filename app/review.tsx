@@ -203,7 +203,7 @@ export default function Review() {
     <Screen edges={['top', 'bottom']}>
       <Header title="Save to InterNyay" onBack={locked ? undefined : () => router.back()} />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
-        <ScrollView ref={scroller} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollView showsVerticalScrollIndicator={false} ref={scroller} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Field
             label="Document name"
             value={draft.name}

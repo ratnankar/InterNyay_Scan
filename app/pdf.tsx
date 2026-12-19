@@ -24,7 +24,10 @@ import { clamp01, isDrawn, shapePaths, shortEdge, simplifyPoints, strokeNear, ty
 import type { Doc } from '@/api/types'
 import type { EditPage } from '@/pipeline/types'
 import { recognizeImage } from '@/ocr/recognize'
-import { rectText } from '@/ocr/rectText'
+import { nearestWord } from '@/ocr/select'
+import { Circle, Path } from '@shopify/react-native-skia'
+import { loadLines, saveLines } from '@/workspace/sourceLines'
+import { type PageWords, pointInRects, rectsBounds, selectionRects, selectionText, toPageWords, wordNear } from '@/workspace/textSelect'
 import { sharePdf } from '@/pdf/localPdf'
 import { saveMarkedCopy } from '@/pdf/saveMarked'
 import { useMarkup } from '@/store/markup'
@@ -50,7 +53,10 @@ const ERASE_MARK = 'rgba(255,59,48,0.55)'
 
 type Ink = { erasing: number[]; touch: { x: number; y: number } | null }
 const NO_INK: Ink = { erasing: [], touch: null }
-const NO_MARKS: { id: string; rect: Rect }[] = []
+type MarkView = { id: string; rect: Rect; rects: Rect[] }
+const NO_MARKS: MarkView[] = []
+const NO_RECTS: Rect[] = []
+type WordState = PageWords | 'reading' | 'failed' | undefined
 type MarkInfo = { id: string; page: number; rect: Rect }
 
 type PageProps = {
@@ -71,12 +77,13 @@ type PageProps = {
   flashRect: SharedValue<number[]>
   flashPage: SharedValue<number>
   flashOpacity: SharedValue<number>
-  marks: { id: string; rect: Rect }[]
+  marks: MarkView[]
+  sel: Rect[]
   pen: Pen
   gutter: number
 }
 
-const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, h, editPage, ink, liveInk, liveShape, livePage, liveRect, rectPage, flashRect, flashPage, flashOpacity, marks, pen, gutter }: PageProps) {
+const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, h, editPage, ink, liveInk, liveShape, livePage, liveRect, rectPage, flashRect, flashPage, flashOpacity, marks, sel, pen, gutter }: PageProps) {
   const styles = useStyles(makeStyles)
   const cw = w
   const ch = h - 2
@@ -115,13 +122,20 @@ const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, 
         </Canvas>
       ) : null}
       {near
-        ? marks.map((m) => <View key={m.id} pointerEvents="none" style={[styles.sourceMark, { left: m.rect.x * cw, top: m.rect.y * ch, width: m.rect.w * cw, height: m.rect.h * ch }]} />)
+        ? marks.flatMap((m) => m.rects.map((r, k) => <View key={`${m.id}:${k}`} pointerEvents="none" style={[styles.sourceMark, { left: r.x * cw, top: r.y * ch, width: r.w * cw, height: r.h * ch }]} />))
         : null}
+      {near ? sel.map((r, k) => <View key={`s${k}`} pointerEvents="none" style={[styles.selMark, { left: r.x * cw, top: r.y * ch, width: r.w * cw, height: r.h * ch }]} />) : null}
       <Reanimated.View pointerEvents="none" style={[styles.selectRect, rectStyle]} />
       <Reanimated.View pointerEvents="none" style={[styles.flash, flashStyle]} />
     </View>
   )
 })
+
+function connectorPath(a: { x: number; y: number }, b: { x: number; y: number }) {
+  const k = Math.max(40, Math.abs(a.x - b.x) * 0.45)
+  const dir = a.x >= b.x ? 1 : -1
+  return `M${a.x} ${a.y} C${a.x - dir * k} ${a.y} ${b.x + dir * k} ${b.y} ${b.x} ${b.y}`
+}
 
 export default function PdfViewer() {
   const { colors, type } = useTheme()
@@ -136,17 +150,6 @@ export default function PdfViewer() {
   const camY = useSharedValue(0)
   const camS = useSharedValue(1)
   const camStyle = useAnimatedStyle(() => ({ transform: [{ translateX: camX.get() }, { translateY: camY.get() }, { scale: camS.get() }] }))
-  const scrollTall = useSharedValue(0)
-  const scrollView = useSharedValue(0)
-  const thumbStyle = useAnimatedStyle(() => {
-    const tall = scrollTall.get()
-    const h = scrollView.get()
-    if (tall <= h + 1 || h <= 0) return { opacity: 0 }
-    const thumb = Math.max(36, (h * h) / tall)
-    const range = tall - h
-    const at = Math.min(1, Math.max(0, -camY.get() / range))
-    return { opacity: 1, height: thumb, top: at * (h - thumb) }
-  })
   const box = useRef<ViewInstance>(null)
   const view = useRef({ left: 0, top: 0, w: 0, h: 0 })
   const tops = useRef<{ top: number; height: number }[]>([])
@@ -187,8 +190,19 @@ export default function PdfViewer() {
   const flashPage = useSharedValue(-1)
   const flashOpacity = useSharedValue(0)
   const [collecting, setCollecting] = useState(false)
+  const [textSel, setTextSel] = useState<{ page: number; rects: Rect[] } | null>(null)
+  const [wordsTick, setWordsTick] = useState(0)
+  const wordsRef = useRef<Record<number, WordState>>({})
+  const ocrChain = useRef<Promise<void>>(Promise.resolve())
+  const lastSel = useRef({ page: -1, a: -1, b: -1 })
+  const [lineMap, setLineMap] = useState<Record<string, Rect[]>>({})
+  const triedLines = useRef(new Set<string>())
+  const [connector, setConnector] = useState<{ a: { x: number; y: number }; b: { x: number; y: number } } | null>(null)
+  const connectorOpacity = useSharedValue(0)
+  const connectorStyle = useAnimatedStyle(() => ({ opacity: connectorOpacity.get() }))
+  const rowRef = useRef<ViewInstance>(null)
   const [added, setAdded] = useState<string | null>(null)
-  const env = useRef<{ editing: boolean; selecting: boolean; pen: Pen; pageWidth: number; gutter: number; uri: string; marks: Record<number, { id: string; rect: Rect }[]>; onSelect: (page: number, rect: Rect) => void; onMark: (id: string) => void }>({ editing, selecting, pen, pageWidth: 0, gutter: space.lg, uri, marks: {}, onSelect: () => undefined, onMark: () => undefined })
+  const env = useRef<{ editing: boolean; selecting: boolean; pen: Pen; pageWidth: number; gutter: number; uri: string; marks: Record<number, MarkView[]>; words: (page: number) => WordState; onSelect: (page: number, rect: Rect) => void; onMark: (id: string) => void; onTextSel: (page: number, a: number, b: number) => void; onTextDone: (page: number, a: number, b: number) => void; onTextClear: () => void }>({ editing, selecting, pen, pageWidth: 0, gutter: space.lg, uri, marks: {}, words: () => undefined, onSelect: () => undefined, onMark: () => undefined, onTextSel: () => undefined, onTextDone: () => undefined, onTextClear: () => undefined })
 
   useEffect(() => {
     let alive = true
@@ -203,6 +217,10 @@ export default function PdfViewer() {
     camY.set(0)
     camS.set(1)
     flashOpacity.set(0)
+    wordsRef.current = {}
+    lastSel.current = { page: -1, a: -1, b: -1 }
+    setTextSel(null)
+    setWordsTick((n) => n + 1)
     const drawn: string[] = []
     const discard = (file: string) => {
       try {
@@ -275,8 +293,6 @@ export default function PdfViewer() {
       y: tall <= h ? (h - tall) / 2 : Math.min(0, Math.max(h - tall, y)),
     }
     cam.current = next
-    scrollTall.set(tall)
-    scrollView.set(h)
     camX.set(next.x)
     camY.set(next.y)
     camS.set(next.s)
@@ -286,7 +302,7 @@ export default function PdfViewer() {
     const percent = Math.round(s * 100)
     setHud((cur) => (cur.page === page && cur.percent === percent ? cur : { page, percent }))
     rememberSpotRef.current()
-  }, [camX, camY, camS, scrollTall, scrollView])
+  }, [camX, camY, camS])
 
   const stop = useCallback(() => cancelAnimationFrame(frame.current), [])
   useEffect(() => stop, [stop])
@@ -318,7 +334,7 @@ export default function PdfViewer() {
   const gesture = useMemo(() => {
     let fingers = 0
     let start = { cx: 0, cy: 0, d: 1, x: 0, y: 0, s: 1 }
-    type Draw = { page: number; action: 'free' | 'eraser' | 'shape' | 'select'; points: number[]; start: { x: number; y: number }; last: { x: number; y: number }; erased: Set<number> }
+    type Draw = { page: number; action: 'free' | 'eraser' | 'shape' | 'select' | 'text'; points: number[]; start: { x: number; y: number }; last: { x: number; y: number }; erased: Set<number>; a: number; b: number }
     let draw: Draw | null = null
 
     const pagePoint = (i: number, sx: number, sy: number, inside: boolean) => {
@@ -387,6 +403,10 @@ export default function PdfViewer() {
     }
 
     const commitDraw = (d: Draw) => {
+      if (d.action === 'text') {
+        env.current.onTextDone(d.page, d.a, d.b)
+        return
+      }
       if (d.action === 'select') {
         env.current.onSelect(d.page, normRect(d.start, d.last))
         return
@@ -422,10 +442,18 @@ export default function PdfViewer() {
         const p = i === null ? null : pagePoint(i, sx, sy, true)
         if (i === null || !p || (!model(i) && !env.current.selecting)) return
         const tool = env.current.pen.tool
-        const d: Draw = { page: i, action: env.current.selecting ? 'select' : tool === 'eraser' ? 'eraser' : tool === 'shape' ? 'shape' : 'free', points: [p.x, p.y], start: p, last: p, erased: new Set() }
+        let textStart = -1
+        if (env.current.selecting) {
+          const tw = env.current.words(i)
+          if (tw === undefined || tw === 'reading') return
+          if (tw !== 'failed') textStart = wordNear(tw, p.x * tw.width, p.y * tw.height)
+        }
+        const d: Draw = { page: i, action: env.current.selecting ? (textStart >= 0 ? 'text' : 'select') : tool === 'eraser' ? 'eraser' : tool === 'shape' ? 'shape' : 'free', points: [p.x, p.y], start: p, last: p, erased: new Set(), a: textStart, b: textStart }
         draw = d
         const touch = { x: sx, y: sy }
-        if (d.action === 'select') {
+        if (d.action === 'text') {
+          env.current.onTextSel(i, d.a, d.b)
+        } else if (d.action === 'select') {
           liveRect.set([p.x, p.y, p.x, p.y])
           rectPage.set(i)
         } else if (d.action === 'free') {
@@ -444,6 +472,7 @@ export default function PdfViewer() {
         if (pointers === 0) return
         if (draw) {
           if (pointers >= 2) {
+            if (draw.action === 'text') env.current.onTextClear()
             clear()
             fingers = 0
           } else {
@@ -453,7 +482,16 @@ export default function PdfViewer() {
             const p = pagePoint(d.page, sx, sy, false)
             if (!p) return
             const touch = { x: sx, y: sy }
-            if (d.action === 'select') {
+            if (d.action === 'text') {
+              const tw = env.current.words(d.page)
+              if (tw && typeof tw === 'object') {
+                const idx = nearestWord(tw.words, p.x * tw.width, p.y * tw.height)
+                if (idx >= 0 && idx !== d.b) {
+                  d.b = idx
+                  env.current.onTextSel(d.page, d.a, d.b)
+                }
+              }
+            } else if (d.action === 'select') {
               liveRect.set([d.start.x, d.start.y, p.x, p.y])
             } else if (d.action === 'free') {
               const z = size(d.page)
@@ -491,7 +529,10 @@ export default function PdfViewer() {
         }
         if (fingers === 1) fling(vx, vy)
       },
-      cancel: () => clear(),
+      cancel: () => {
+        env.current.onTextClear()
+        clear()
+      },
       tap: (x: number, y: number) => {
         if (env.current.editing || env.current.selecting) return
         const sx = x - view.current.left
@@ -501,7 +542,7 @@ export default function PdfViewer() {
         const p = pagePoint(i, sx, sy, true)
         const list = env.current.marks[i]
         if (!p || !list) return
-        const id = markAt(list, p.x, p.y)
+        const id = markAt(list.filter((m) => pointInRects(m.rects, p.x, p.y)), p.x, p.y)
         if (id) env.current.onMark(id)
       },
     }
@@ -561,13 +602,30 @@ export default function PdfViewer() {
   const gutter = wsOn ? space.sm : space.lg
   const pageWidth = Math.max(80, (wsOn && paneW > 0 ? paneW : width) - gutter * 2)
   const markList = useWorkspaces((st) => (wsOn && wsId ? JSON.stringify(allSourceMarks(st.entries, wsId, docId ?? null, name ?? null)) : ''))
-  const markPages = useMemo(() => {
-    const out: Record<number, { id: string; rect: Rect }[]> = {}
-    if (!markList) return out
-    for (const m of JSON.parse(markList) as MarkInfo[]) (out[m.page] ??= []).push({ id: m.id, rect: m.rect })
-    return out
+  useEffect(() => {
+    if (!markList) return
+    const fresh = (JSON.parse(markList) as MarkInfo[]).map((m) => m.id).filter((id) => !triedLines.current.has(id))
+    if (fresh.length === 0) return
+    fresh.forEach((id) => triedLines.current.add(id))
+    void Promise.all(fresh.map(async (id) => [id, await loadLines(id)] as const)).then((got) => {
+      const found = got.filter((g): g is readonly [string, Rect[]] => g[1] !== null)
+      if (found.length > 0) setLineMap((cur) => ({ ...cur, ...Object.fromEntries(found) }))
+    })
   }, [markList])
-  env.current = { editing, selecting, pen, pageWidth, gutter, uri, marks: markPages, onSelect: (i, r) => void collect(i, r), onMark: (id) => focusCard(id) }
+  const markPages = useMemo(() => {
+    const out: Record<number, MarkView[]> = {}
+    if (!markList) return out
+    for (const m of JSON.parse(markList) as MarkInfo[]) (out[m.page] ??= []).push({ id: m.id, rect: m.rect, rects: lineMap[m.id] ?? [m.rect] })
+    return out
+  }, [markList, lineMap])
+  env.current = { editing, selecting, pen, pageWidth, gutter, uri, marks: markPages,
+    words: (i) => wordsRef.current[i],
+    onSelect: (i, r) => void collect(i, r),
+    onMark: (id) => focusCard(id),
+    onTextSel: (i, a, b) => showTextSel(i, a, b),
+    onTextDone: (i, a, b) => finishText(i, a, b),
+    onTextClear: () => clearTextSel(),
+  }
   let end = space.sm
   tops.current = (pages ?? []).map((item) => {
     const height = (pageWidth * item.height) / item.width + 2
@@ -610,46 +668,102 @@ export default function PdfViewer() {
     setWsId(useWorkspaces.getState().forDocument(name ?? 'Document', caseId ? Number(caseId) : null).id)
   }, [wsOn, wsLoaded, wsId, name, caseId])
 
-  const collect = async (pageIndex: number, rect: Rect) => {
+  const collect = async (pageIndex: number, rect: Rect, known?: string, lines?: Rect[]) => {
     const shot = pages?.[pageIndex]
     const t = tops.current[pageIndex]
-    if (!shot || !t || collecting || !isUsableRect(rect, env.current.pageWidth, t.height - 2)) return
+    if (!shot || !t || collecting || (known === undefined && !isUsableRect(rect, env.current.pageWidth, t.height - 2))) {
+      setTextSel(null)
+      return
+    }
     setCollecting(true)
     try {
       const box = cropBox(rect, shot.width, shot.height)
       const crop = await ImageManipulator.manipulateAsync(toFileUri(shot.uri), [{ crop: box }], { compress: 0.9, format: ImageManipulator.SaveFormat.JPEG })
-      let text = ''
-      try {
-        // Read a slightly wider area so words cut by the edge of the selection come out whole, then keep the words the selection touches.
-        const pad = Math.round(Math.min(shot.width, shot.height) * 0.02)
-        const wide = cropBox({ x: rect.x - pad / shot.width, y: rect.y - pad / shot.height, w: rect.w + (2 * pad) / shot.width, h: rect.h + (2 * pad) / shot.height }, shot.width, shot.height)
-        const around = await ImageManipulator.manipulateAsync(toFileUri(shot.uri), [{ crop: wide }], { compress: 0.9, format: ImageManipulator.SaveFormat.JPEG })
-        const read = await recognizeImage(around.uri, around.width, around.height, 'auto')
-        const inside = { x: rect.x * shot.width - wide.originX, y: rect.y * shot.height - wide.originY, w: rect.w * shot.width, h: rect.h * shot.height }
-        text = rectText(read.words, inside) || tidyExcerptText(read.text)
-      } catch {
+      let text = known ?? ''
+      if (known === undefined) {
+        try {
+          text = tidyExcerptText((await recognizeImage(crop.uri, crop.width, crop.height, 'auto')).text)
+        } catch {
+          text = ''
+        }
       }
       const small = await ImageManipulator.manipulateAsync(crop.uri, [{ resize: { width: Math.min(480, crop.width) } }], { compress: 0.6, format: ImageManipulator.SaveFormat.JPEG, base64: true })
       const image = small.base64 && small.base64.length <= 390000 ? small.base64 : null
       const target = wsId ?? useWorkspaces.getState().forDocument(name ?? 'Document', caseId ? Number(caseId) : null).id
-      useWorkspaces.getState().add(target, 'excerpt', {
+      const made = useWorkspaces.getState().add(target, 'excerpt', {
         body: text,
         image,
         docId: docId ?? null,
         docName: name ?? 'Document',
         page: pageIndex + 1,
-        rx: rect.x, ry: rect.y, rw: rect.w, rh: rect.h,
+        rx: rect.x,
+        ry: rect.y,
+        rw: rect.w,
+        rh: rect.h,
         w: CARD_WIDTH,
         h: text.length > 0 ? textCardHeight(text, 'excerpt', true) : cardHeightFor(crop.width, crop.height) + 28,
       })
+      if (lines && lines.length > 0) await saveLines(made.id, lines)
+      if (lines && lines.length > 0) setLineMap((cur) => ({ ...cur, [made.id]: lines }))
       tap()
       setAdded(target)
     } catch (e) {
       Alert.alert('Could not collect that', userMessage(e, 'Please try again.'))
     } finally {
       setCollecting(false)
+      setTextSel(null)
     }
   }
+
+  const showTextSel = (page: number, a: number, b: number) => {
+    const last = lastSel.current
+    if (last.page === page && last.a === a && last.b === b) return
+    lastSel.current = { page, a, b }
+    const tw = wordsRef.current[page]
+    if (!tw || typeof tw !== 'object') return
+    setTextSel({ page, rects: selectionRects(tw, a, b) })
+  }
+  const clearTextSel = () => {
+    lastSel.current = { page: -1, a: -1, b: -1 }
+    setTextSel(null)
+  }
+  const finishText = (page: number, a: number, b: number) => {
+    const tw = wordsRef.current[page]
+    lastSel.current = { page: -1, a: -1, b: -1 }
+    if (!tw || typeof tw !== 'object') return setTextSel(null)
+    const rects = selectionRects(tw, a, b)
+    const bounds = rectsBounds(rects)
+    const text = tidyExcerptText(selectionText(tw, a, b))
+    if (!bounds || text.length === 0) return setTextSel(null)
+    void collect(page, bounds, text, rects)
+  }
+
+  const ensureWords = useCallback(
+    (index: number) => {
+      const shot = pages?.[index]
+      if (!shot || wordsRef.current[index] !== undefined) return
+      wordsRef.current[index] = 'reading'
+      setWordsTick((n) => n + 1)
+      const owner = uri
+      ocrChain.current = ocrChain.current.then(async () => {
+        try {
+          const page = await recognizeImage(toFileUri(shot.uri), shot.width, shot.height, 'auto')
+          if (env.current.uri === owner) wordsRef.current[index] = toPageWords({ width: shot.width, height: shot.height, words: page.words })
+        } catch {
+          if (env.current.uri === owner) wordsRef.current[index] = 'failed'
+        }
+        setWordsTick((n) => n + 1)
+      })
+    },
+    [pages, uri],
+  )
+  useEffect(() => {
+    if (!selecting || !pages) return
+    for (const i of [hud.page, hud.page + 1, hud.page - 1]) if (i >= 0 && i < pages.length) ensureWords(i)
+  }, [selecting, pages, hud.page, ensureWords])
+  const wordState = wordsTick >= 0 ? wordsRef.current[hud.page] : undefined
+  const reading = selecting && (wordState === undefined || wordState === 'reading')
+
   useEffect(() => {
     if (!added) return
     const t = setTimeout(() => setAdded(null), 2500)
@@ -692,11 +806,8 @@ export default function PdfViewer() {
       const v = parseSpot(raw)
       if (v) {
         setSaved({ page: v.page, frac: v.frac, s: v.s, xr: v.xr })
-        if (v.ws) {
-          setWsOn(true)
-          setLayout(v.layout)
-          setStripOpen(v.strip)
-        }
+        setLayout(v.layout)
+        setStripOpen(v.strip)
       }
       setSavedReady(true)
     })
@@ -847,7 +958,11 @@ export default function PdfViewer() {
     const focus = parseFocus(text)
     if (!focus) return
     const sameDoc = entry.docId ? entry.docId === docId : !entry.docName || entry.docName === name
-    if (sameDoc) return goToFocus(focus)
+    if (sameDoc) {
+      goToFocus(focus)
+      showConnector(entry.id)
+      return
+    }
     const doc = (allDocs.data ?? []).find((d) => d.id === entry.docId)
     if (!doc) return Alert.alert('Document not found', 'The document this was taken from is no longer in InterNyay.')
     if (marked > 0) {
@@ -860,14 +975,37 @@ export default function PdfViewer() {
     void openDoc(doc, text)
   }
 
+  const showConnector = (entryId: string) => {
+    setTimeout(() => {
+      const e = useWorkspaces.getState().entries.find((x) => x.id === entryId && !x.deleted)
+      if (!e || !e.page || e.rx == null || e.ry == null || e.rw == null || e.rh == null) return
+      const a = board.current?.badgePoint(entryId)
+      const slot = tops.current[e.page - 1]
+      const v = view.current
+      if (!a || !slot || v.w <= 0) return
+      const c = cam.current
+      const lx = env.current.gutter + (e.rx + e.rw) * env.current.pageWidth
+      const ly = slot.top + 1 + (e.ry + e.rh / 2) * (slot.height - 2)
+      const sx = Math.min(v.left + v.w - 6, Math.max(v.left + 6, v.left + c.x + c.s * lx))
+      const sy = Math.min(v.top + v.h - 6, Math.max(v.top + 6, v.top + c.y + c.s * ly))
+      rowRef.current?.measureInWindow((l, t) => {
+        setConnector({ a: { x: a.x - l, y: a.y - t }, b: { x: sx - l, y: sy - t } })
+        connectorOpacity.set(withSequence(withTiming(1, { duration: 220 }), withDelay(2600, withTiming(0, { duration: 600 }))))
+        setTimeout(() => setConnector(null), 3600)
+      })
+    }, 760)
+  }
+
   const focusCard = (id: string) => {
     tap()
     if (layout === 'pdf') {
       setLayout('split')
       setTimeout(() => board.current?.focus(id), 260)
+      showConnector(id)
       return
     }
     board.current?.focus(id)
+    showConnector(id)
   }
   const askOpenDoc = (target: Doc) => {
     if (target.id === docId) return
@@ -984,12 +1122,12 @@ export default function PdfViewer() {
                 flashPage={flashPage}
                 flashOpacity={flashOpacity}
                 marks={markPages[index] ?? NO_MARKS}
+                sel={textSel && textSel.page === index ? textSel.rects : NO_RECTS}
                 pen={pen}
                 gutter={gutter}
               />
             ))}
           </Reanimated.View>
-          <Reanimated.View pointerEvents="none" style={[styles.thumb, thumbStyle]} />
         </View>
       </GestureDetector>
     )
@@ -1072,7 +1210,7 @@ export default function PdfViewer() {
   }
   return (
     <Screen>
-      <View style={styles.wsRow}>
+      <View ref={rowRef} style={styles.wsRow}>
         {stripOpen ? (
           <View style={styles.strip}>
             <PressScale onPress={() => setPhotoMenu(true)} style={styles.stripAdd} accessibilityRole="button" accessibilityLabel="Add a photo to the workspace">
@@ -1081,7 +1219,7 @@ export default function PdfViewer() {
             <Text style={styles.stripAddText}>Add Photo</Text>
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.stripList}>
               {strip.map((d) => (
-                <PressScale key={d.id} onPress={() => askOpenDoc(d)} style={[styles.stripItem, d.id === docId && styles.stripItemOn]} accessibilityRole="button" accessibilityLabel={`Open ${d.name}`} accessibilityState={{ selected: d.id === docId }}>
+                <PressScale key={d.id} onPress={() => askOpenDoc(d)} style={styles.stripItem} accessibilityRole="button" accessibilityLabel={`Open ${d.name}`} accessibilityState={{ selected: d.id === docId }}>
                   <View style={[styles.stripPage, d.id === docId && styles.stripPageOn]}>
                     <Feather name="file-text" size={20} color={d.id === docId ? WS_BLUE : '#7A8798'} />
                   </View>
@@ -1099,18 +1237,10 @@ export default function PdfViewer() {
             <PressScale onPress={leave} style={styles.titleBtn} accessibilityRole="button" accessibilityLabel="Back">
               <Feather name="chevron-left" size={22} color="#FFFFFF" />
             </PressScale>
-            <PressScale onPress={() => { tap(); setStripOpen((v) => !v) }} style={styles.titleName} accessibilityRole="button" accessibilityLabel="Show or hide the files list">
-              <Feather name="chevron-down" size={14} color="#FFFFFF" />
-              <Text style={styles.titleText} numberOfLines={1}>
-                {name ?? 'Document'}
-              </Text>
-            </PressScale>
+            <Text style={styles.titleText} numberOfLines={1}>
+              {name ?? 'Document'}
+            </Text>
             {editing ? <UndoRedo canUndo={canUndo} canRedo={canRedo} onUndo={() => useMarkup.getState().undo()} onRedo={() => useMarkup.getState().redo()} /> : null}
-            {marked > 0 ? (
-              <PressScale onPress={() => void saveCopy()} disabled={saving} style={styles.titleBtn} accessibilityRole="button" accessibilityLabel="Save a copy with your marks">
-                {saving ? <ActivityIndicator color="#FFFFFF" /> : <Feather name="download" size={20} color="#FFFFFF" />}
-              </PressScale>
-            ) : null}
           </View>
           {viewer}
         </View>
@@ -1128,9 +1258,21 @@ export default function PdfViewer() {
         <PressScale onPress={cycleLayout} style={[styles.handle, { marginLeft: (stripOpen ? 33 : 0) - 16 }]} accessibilityRole="button" accessibilityLabel={layout === 'split' ? 'Show only the document' : layout === 'pdf' ? 'Show only the workspace' : 'Show both'}>
           <Feather name={layout === 'split' ? 'code' : layout === 'pdf' ? 'chevrons-right' : 'chevrons-left'} size={16} color="#FFFFFF" />
         </PressScale>
+        {connector ? (
+          <Reanimated.View style={[StyleSheet.absoluteFill, connectorStyle]} pointerEvents="none">
+            <Canvas style={StyleSheet.absoluteFill}>
+              <Path path={connectorPath(connector.a, connector.b)} color="#2F80ED" style="stroke" strokeWidth={9} strokeCap="round" opacity={0.2} />
+              <Path path={connectorPath(connector.a, connector.b)} color="#2F80ED" style="stroke" strokeWidth={3.5} strokeCap="round" opacity={0.95} />
+              <Circle cx={connector.a.x} cy={connector.a.y} r={12} color="#FFFFFF" />
+              <Circle cx={connector.a.x} cy={connector.a.y} r={9} color="#2F80ED" />
+              <Circle cx={connector.b.x} cy={connector.b.y} r={6} color="#FFFFFF" />
+              <Circle cx={connector.b.x} cy={connector.b.y} r={4} color="#2F80ED" />
+            </Canvas>
+          </Reanimated.View>
+        ) : null}
         {selecting || added ? (
           <View style={styles.banner} pointerEvents="none">
-            <Text style={styles.bannerText}>{added ? 'Added to your workspace' : 'Drag over text or a picture in the document'}</Text>
+            <Text style={styles.bannerText}>{added ? 'Added to your workspace' : reading ? 'Reading the text on this page…' : 'Drag over text to collect it, or over a picture to cut it out'}</Text>
           </View>
         ) : null}
       </View>
@@ -1179,12 +1321,12 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   iconBtn: { width: hit, height: hit, alignItems: 'center', justifyContent: 'center' },
   viewport: { flex: 1, overflow: 'hidden' },
   sheet: { position: 'absolute', left: 0, top: 0, transformOrigin: 'top left' },
-  thumb: { position: 'absolute', right: 2, top: 0, width: 4, borderRadius: 2, backgroundColor: WS_BLUE, opacity: 0 },
   pageWrap: { position: 'absolute', left: space.lg - 1, backgroundColor: colors.surface, overflow: 'hidden', borderWidth: 1, borderColor: colors.line },
   ocr: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.ink },
-  sourceMark: { position: 'absolute', backgroundColor: 'rgba(110,120,140,0.26)', borderRadius: 3 },
+  sourceMark: { position: 'absolute', backgroundColor: 'rgba(255,214,10,0.42)', borderRadius: 2 },
+  selMark: { position: 'absolute', backgroundColor: 'rgba(110,116,128,0.38)', borderRadius: 3 },
   flash: { position: 'absolute', borderWidth: 3, borderColor: '#FFB020', backgroundColor: 'rgba(255,176,32,0.22)', borderRadius: 8, opacity: 0 },
-  selectRect: { position: 'absolute', backgroundColor: 'rgba(110,120,140,0.34)', borderRadius: 3, opacity: 0 },
+  selectRect: { position: 'absolute', borderWidth: 2, borderColor: colors.bar, backgroundColor: 'rgba(22,56,111,0.18)', opacity: 0 },
   banner: { position: 'absolute', left: space.lg, right: space.lg, bottom: space.xl + 24, minHeight: 40, borderRadius: 20, backgroundColor: colors.bar, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm },
   bannerText: { fontFamily: fonts.sansSemi, fontSize: 14, color: colors.white, textAlign: 'center' },
   zoomBar: {
@@ -1205,8 +1347,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   stripAdd: { width: 40, height: 40, borderRadius: 8, borderWidth: 1.5, borderColor: WS_BLUE, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' },
   stripAddText: { fontFamily: fonts.sansMedium, fontSize: 10, color: '#3B4756', marginTop: 2, marginBottom: space.sm },
   stripList: { paddingBottom: space.md, gap: space.sm, alignItems: 'center' },
-  stripItem: { width: 58, alignItems: 'center', gap: 2, paddingVertical: 3, borderRadius: 6 },
-  stripItemOn: { backgroundColor: '#D6E6FB' },
+  stripItem: { width: 62, alignItems: 'center', gap: 2 },
   stripPage: { width: 44, height: 56, borderRadius: 4, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#C3D0E3', alignItems: 'center', justifyContent: 'center' },
   stripPageOn: { borderColor: WS_BLUE, borderWidth: 2, backgroundColor: '#E8F1FF' },
   stripName: { fontFamily: fonts.sans, fontSize: 9, lineHeight: 11, textAlign: 'center', color: '#3B4756' },
@@ -1216,8 +1357,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   hidden: { display: 'none' },
   titleBar: { flexDirection: 'row', alignItems: 'center', height: 36, paddingRight: space.xs, backgroundColor: WS_BLUE },
   titleBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  titleName: { flex: 1, height: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
-  titleText: { flexShrink: 1, fontFamily: fonts.sansSemi, fontSize: 13, color: '#FFFFFF' },
+  titleText: { flex: 1, fontFamily: fonts.sansSemi, fontSize: 13, color: '#FFFFFF' },
   handle: { position: 'absolute', alignSelf: 'center', bottom: space.md, left: '50%', width: 32, height: 24, borderRadius: 12, backgroundColor: 'rgba(58,63,71,0.88)', alignItems: 'center', justifyContent: 'center' },
   switchRow: {
     flexDirection: 'row',

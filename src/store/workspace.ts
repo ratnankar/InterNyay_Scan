@@ -221,8 +221,12 @@ export const useWorkspaces = create<WorkspaceState>((set, get) => {
       if (!e || e.deleted || e.kind === 'link' || e.kind === 'ink') return null
       const now = stamp()
       const copy: Entry = { ...e, id: newId(), x: e.x + 24, y: e.y + 24, z: topZ(get().entries, e.workspaceId), createdAt: now, updatedAt: now }
-      set((s) => ({ entries: [...s.entries, copy] }))
+      const inks = get()
+        .entries.filter((x) => !x.deleted && x.kind === 'ink' && x.fromId === id)
+        .map((x) => ({ ...x, id: newId(), fromId: copy.id, createdAt: now, updatedAt: now }))
+      set((s) => ({ entries: [...s.entries, copy, ...inks] }))
       void saveEntry(copy)
+      inks.forEach((x) => void saveEntry(x))
       touchWorkspace(e.workspaceId)
       changed()
       return copy
@@ -262,7 +266,7 @@ export const useWorkspaces = create<WorkspaceState>((set, get) => {
       const target = get().entries.find((x) => x.id === id)
       if (!target || target.deleted) return
       const at = stamp()
-      const hit = get().entries.filter((e) => !e.deleted && (e.id === id || (e.kind === 'link' && (e.fromId === id || e.toId === id))))
+      const hit = get().entries.filter((e) => !e.deleted && (e.id === id || ((e.kind === 'link' || e.kind === 'ink') && (e.fromId === id || e.toId === id))))
       const gone = hit.map((e) => ({ ...e, body: '', image: null, deleted: true, updatedAt: at }))
       set((s) => ({ entries: s.entries.map((e) => gone.find((g) => g.id === e.id) ?? e) }))
       gone.forEach((e) => void saveEntry(e))

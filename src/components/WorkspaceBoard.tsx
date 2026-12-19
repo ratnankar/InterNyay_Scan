@@ -2,7 +2,7 @@ import { Feather } from '@expo/vector-icons'
 import { Canvas, Circle, Path, Points } from '@shopify/react-native-skia'
 import { type Ref, type RefObject, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, type ViewInstance } from 'react-native'
-import { GestureDetector, GestureHandlerRootView, usePanGesture, usePinchGesture, useSimultaneousGestures } from 'react-native-gesture-handler'
+import { GestureDetector, GestureHandlerRootView, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler'
 import Reanimated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
 import { ColorPopup } from '@/components/ColorPopup'
 import { PressScale } from '@/components/PressScale'
@@ -33,6 +33,7 @@ export type BoardHandle = {
   addHeading: () => void
   zoom: (factor: number) => void
   fit: () => void
+  badgePoint: (entryId: string) => { x: number; y: number } | null
   focus: (entryId: string) => void
   undo: () => void
   redo: () => void
@@ -59,12 +60,13 @@ type CardProps = {
   pulsing: boolean
   scale: RefObject<number>
   onTap: (id: string) => void
+  onEdit: (id: string) => void
   onSource: (e: Entry) => void
   onMoved: (id: string, from: { x: number; y: number }, to: { x: number; y: number }) => void
   onResized: (id: string, from: { w: number; h: number }, to: { w: number; h: number }) => void
 }
 
-const Card = memo(function Card({ entry, selected, linking, pulsing, scale, onTap, onSource, onMoved, onResized }: CardProps) {
+const Card = memo(function Card({ entry, selected, linking, pulsing, scale, onTap, onEdit, onSource, onMoved, onResized }: CardProps) {
   const styles = useStyles(makeStyles)
   const [asImage, setAsImage] = useState(false)
   const start = useRef({ x: 0, y: 0 })
@@ -92,6 +94,13 @@ const Card = memo(function Card({ entry, selected, linking, pulsing, scale, onTa
       if (e && (e.x !== start.current.x || e.y !== start.current.y)) onMoved(entry.id, start.current, { x: e.x, y: e.y })
     },
   })
+  const doubleTap = useTapGesture({
+    runOnJS: true,
+    numberOfTaps: 2,
+    maxDistance: 12,
+    onActivate: () => onEdit(entry.id),
+  })
+  const cardGesture = useSimultaneousGestures(drag, doubleTap)
   const resize = usePanGesture({
     runOnJS: true,
     minDistance: 2,
@@ -119,7 +128,7 @@ const Card = memo(function Card({ entry, selected, linking, pulsing, scale, onTa
   const sourceName = entry.docName ?? ''
   return (
     <View style={[styles.slot, { left: entry.x, top: entry.y, width: entry.w, height: entry.h, zIndex: entry.z }]} pointerEvents="box-none">
-      <GestureDetector gesture={drag}>
+      <GestureDetector gesture={cardGesture}>
         <View
           style={[styles.card, heading ? styles.heading : note ? styles.note : styles.excerpt, { backgroundColor: bg }, selected && styles.selected, linking && styles.linking, pulsing && styles.pulsing]}
           accessibilityRole="button"
@@ -129,21 +138,23 @@ const Card = memo(function Card({ entry, selected, linking, pulsing, scale, onTa
           }}
         >
           {note ? <Feather name="edit-2" size={11} color={ink} style={styles.noteIcon} /> : null}
-          <View style={[styles.body, heading && styles.bodyCenter, hasSource && styles.bodyWithSource]}>
-            {showImage ? (
-              <Image source={{ uri: `data:image/jpeg;base64,${entry.image}` }} style={styles.pic} resizeMode="contain" />
-            ) : (
-              <Text style={[heading ? styles.headingText : styles.cardText, { color: ink }]} numberOfLines={heading ? 3 : undefined}>
-                {entry.body}
-              </Text>
-            )}
-          </View>
+          {showImage ? (
+            <Image source={{ uri: `data:image/jpeg;base64,${entry.image}` }} style={styles.pic} resizeMode="contain" />
+          ) : (
+            <Text style={[heading ? styles.headingText : styles.cardText, { color: ink }]} numberOfLines={heading ? 3 : undefined}>
+              {entry.body}
+            </Text>
+          )}
           {hasSource ? (
-            <View style={styles.footer} pointerEvents="none">
+            <View style={styles.footer}>
               <Text style={[styles.source, { color: ink }]} numberOfLines={1}>
-                {`\u2013${sourceName}`}
+                {sourceName}
               </Text>
-              {entry.page ? <Text style={[styles.sourcePage, { color: ink }]}>{`, p.${entry.page}`}</Text> : null}
+              {entry.page ? (
+                <View style={styles.pagePill}>
+                  <Text style={styles.pageText}>{`p.${entry.page}`}</Text>
+                </View>
+              ) : null}
             </View>
           ) : null}
         </View>
@@ -179,15 +190,21 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
   const all = useWorkspaces((s) => s.entries)
   const entries = useMemo(() => all.filter((e) => e.workspaceId === workspaceId && !e.deleted), [all, workspaceId])
   const cards = useMemo(() => entries.filter((e) => e.kind !== 'link' && e.kind !== 'ink'), [entries])
+  const byId = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards])
+  const hostsRef = useRef(byId)
+  hostsRef.current = byId
   const inks = useMemo(
     () =>
       entries
         .filter((e) => e.kind === 'ink')
-        .map((e) => ({ id: e.id, color: e.color ?? '#FF3B30', hl: e.z === 1, size: e.rw ?? (e.z === 1 ? DEFAULT_MARKER : DEFAULT_PEN), px: inkPoints(e) }))
-        .filter((e) => e.px.length >= 2),
-    [entries],
+        .flatMap((e) => {
+          const host = e.fromId ? byId.get(e.fromId) : undefined
+          if (e.fromId && !host) return []
+          const px = inkPoints({ x: e.x + (host?.x ?? 0), y: e.y + (host?.y ?? 0), body: e.body })
+          return px.length >= 2 ? [{ id: e.id, color: e.color ?? '#FF3B30', hl: e.z === 1, size: e.rw ?? (e.z === 1 ? DEFAULT_MARKER : DEFAULT_PEN), px }] : []
+        }),
+    [entries, byId],
   )
-  const byId = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards])
   const lines = useMemo(
     () =>
       entries
@@ -340,7 +357,10 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
     const st = useWorkspaces.getState()
     const reach = 14 / cam.current.s
     for (const e of st.entries) {
-      if (!e.deleted && e.kind === 'ink' && e.workspaceId === workspaceId && inkNear(inkPoints(e), p.x, p.y, reach)) {
+      if (e.deleted || e.kind !== 'ink' || e.workspaceId !== workspaceId) continue
+      const host = e.fromId ? hostsRef.current.get(e.fromId) : undefined
+      if (e.fromId && !host) continue
+      if (inkNear(inkPoints({ x: e.x + (host?.x ?? 0), y: e.y + (host?.y ?? 0), body: e.body }), p.x, p.y, reach)) {
         erased.current.push(e)
         st.removeEntry(e.id)
       }
@@ -375,7 +395,8 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
         return
       }
       if (pts.length < 2) return
-      const f = inkFields(pts.length === 2 ? [pts[0], pts[1], pts[0] + 0.1, pts[1]] : pts)
+      const raw = pts.length === 2 ? [pts[0], pts[1], pts[0] + 0.1, pts[1]] : pts
+      const f = inkFields(raw)
       const made = useWorkspaces.getState().add(workspaceId, 'ink', { ...f, color: inkColor, z: highlight ? 1 : 0, rw: penSize })
       record({ kind: 'add', entries: [made] })
     },
@@ -479,6 +500,16 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
     [linkFrom, workspaceId, linkColor, record],
   )
 
+  const startEdit = useCallback((id: string) => {
+    const c = useWorkspaces.getState().entries.find((e) => e.id === id && !e.deleted)
+    if (!c || c.kind === 'link' || c.kind === 'ink') return
+    if (c.kind === 'excerpt' && c.body.length === 0) return
+    tap()
+    setSelected(id)
+    setDraft(c.body)
+    setEditing(id)
+  }, [])
+
   const addCard = useCallback(
     (kind: 'note' | 'heading') => {
       tap()
@@ -555,7 +586,18 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
 
   useImperativeHandle(
     ref,
-    () => ({ addNote: () => addCard('note'), addHeading: () => addCard('heading'), zoom: (f) => zoomTo(cam.current.s * f), fit, focus, undo, redo }),
+    () => ({ addNote: () => addCard('note'), addHeading: () => addCard('heading'), zoom: (f) => zoomTo(cam.current.s * f), fit,
+      focus,
+      undo,
+      redo,
+      badgePoint: (id: string) => {
+        const c = useWorkspaces.getState().entries.find((e) => e.id === id && !e.deleted)
+        const { left, top, w } = view.current
+        if (!c || w <= 0) return null
+        const { x, y, s } = cam.current
+        return { x: left + x + s * (c.x + 3), y: top + y + s * (c.y + 23) }
+      },
+    }),
     [addCard, zoomTo, fit, focus, undo, redo],
   )
 
@@ -586,7 +628,7 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
         style: 'destructive',
         onPress: () => {
           const st = useWorkspaces.getState()
-          const gone = st.entries.filter((e) => !e.deleted && (e.id === current.id || (e.kind === 'link' && (e.fromId === current.id || e.toId === current.id))))
+          const gone = st.entries.filter((e) => !e.deleted && (e.id === current.id || ((e.kind === 'link' || e.kind === 'ink') && (e.fromId === current.id || e.toId === current.id))))
           st.removeEntry(current.id)
           record({ kind: 'remove', entries: gone })
           setSelected(null)
@@ -667,24 +709,24 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
             <StrokeEl key={i.id} px={i.px} size={i.size} color={i.color} opacity={i.hl ? HIGHLIGHT_OPACITY : 1} blend={i.hl ? 'multiply' : undefined} />
           ))}
           {lines.map((l) => (
-            <Path key={l.id} path={l.d} color={l.color} style="stroke" strokeWidth={1.8} strokeCap="round" />
+            <Path key={l.id} path={l.d} color={l.color} style="stroke" strokeWidth={2.2} strokeCap="round" />
           ))}
           {lines.map((l) => (
-            <Circle key={`a${l.id}`} cx={l.a.x} cy={l.a.y} r={4.5} color="#FFFFFF" />
+            <Circle key={`a${l.id}`} cx={l.a.x} cy={l.a.y} r={5} color="#FFFFFF" />
           ))}
           {lines.map((l) => (
-            <Circle key={`b${l.id}`} cx={l.b.x} cy={l.b.y} r={4.5} color="#FFFFFF" />
+            <Circle key={`b${l.id}`} cx={l.b.x} cy={l.b.y} r={5} color="#FFFFFF" />
           ))}
           {lines.map((l) => (
-            <Circle key={`ra${l.id}`} cx={l.a.x} cy={l.a.y} r={4.5} color={l.color} style="stroke" strokeWidth={1.8} />
+            <Circle key={`ra${l.id}`} cx={l.a.x} cy={l.a.y} r={5} color={l.color} style="stroke" strokeWidth={2} />
           ))}
           {lines.map((l) => (
-            <Circle key={`rb${l.id}`} cx={l.b.x} cy={l.b.y} r={4.5} color={l.color} style="stroke" strokeWidth={1.8} />
+            <Circle key={`rb${l.id}`} cx={l.b.x} cy={l.b.y} r={5} color={l.color} style="stroke" strokeWidth={2} />
           ))}
           {draw && !eraser ? <LiveInk points={liveInk} size={penSize} color={inkColor} opacity={highlight ? HIGHLIGHT_OPACITY : 1} blend={highlight ? 'multiply' : undefined} /> : null}
         </Canvas>
         {cards.map((c) => (
-          <Card key={c.id} entry={c} selected={selected === c.id} linking={linkFrom === c.id} pulsing={pulse === c.id} scale={scaleRef} onTap={onTap} onSource={onSource} onMoved={onMoved} onResized={onResized} />
+          <Card key={c.id} entry={c} selected={selected === c.id} linking={linkFrom === c.id} pulsing={pulse === c.id} scale={scaleRef} onTap={onTap} onEdit={startEdit} onSource={onSource} onMoved={onMoved} onResized={onResized} />
         ))}
         {selected && !draw
           ? lines
@@ -796,7 +838,7 @@ const makeStyles = ({ colors }: Theme) =>
       shadowOffset: { width: 0, height: 3 },
       elevation: 3,
     },
-    excerpt: { borderRadius: 10, paddingLeft: 24, paddingRight: 10, paddingTop: 10, paddingBottom: 8, borderWidth: 1, borderColor: 'rgba(10,22,40,0.08)' },
+    excerpt: { borderRadius: 12, paddingLeft: 24, paddingRight: 10, paddingTop: 10, paddingBottom: 26, borderWidth: 1, borderColor: 'rgba(10,22,40,0.08)' },
     note: { borderRadius: 12, paddingHorizontal: 12, paddingTop: 22, paddingBottom: 10, borderWidth: 1, borderColor: 'rgba(10,22,40,0.14)' },
     heading: { borderRadius: 22, paddingHorizontal: 16, justifyContent: 'center' },
     selected: { borderWidth: 2, borderColor: ACCENT },
@@ -805,18 +847,16 @@ const makeStyles = ({ colors }: Theme) =>
     noteIcon: { position: 'absolute', left: 10, top: 7, opacity: 0.45 },
     cardText: { fontFamily: fonts.sans, fontSize: 12.5, lineHeight: 17 },
     headingText: { fontFamily: fonts.sansSemi, fontSize: 13.5, lineHeight: 18, textAlign: 'center' },
-    body: { flex: 1, overflow: 'hidden' },
-    bodyCenter: { justifyContent: 'center' },
-    bodyWithSource: { marginBottom: 14 },
-    footer: { position: 'absolute', left: 24, right: 10, bottom: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
-    source: { flexShrink: 1, fontFamily: fonts.sans, fontSize: 9.5, fontStyle: 'italic', opacity: 0.65 },
-    sourcePage: { flexShrink: 0, fontFamily: fonts.sans, fontSize: 9.5, fontStyle: 'italic', opacity: 0.65 },
+    footer: { position: 'absolute', left: 24, right: 8, bottom: 5, flexDirection: 'row', alignItems: 'center', gap: 6 },
+    source: { flex: 1, fontFamily: fonts.sans, fontSize: 9.5, fontStyle: 'italic', opacity: 0.65 },
+    pagePill: { paddingHorizontal: 6, height: 15, borderRadius: 8, backgroundColor: 'rgba(10,22,40,0.1)', alignItems: 'center', justifyContent: 'center' },
+    pageText: { fontFamily: fonts.sansSemi, fontSize: 9, color: '#0A1628' },
     badge: { position: 'absolute', left: -11, top: 9, width: 28, height: 28, borderRadius: 14, backgroundColor: ACCENT, borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', shadowColor: '#0A1628', shadowOpacity: 0.3, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 4 },
-    pic: { flex: 1, borderRadius: 6, marginRight: 14 },
+    pic: { flex: 1, borderRadius: 6 },
     flip: { position: 'absolute', right: 5, top: 5, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.9)', borderWidth: 1, borderColor: 'rgba(10,22,40,0.12)', alignItems: 'center', justifyContent: 'center' },
     resize: { position: 'absolute', right: -9, bottom: -9, width: 22, height: 22, borderRadius: 11, backgroundColor: ACCENT, borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', elevation: 5 },
     resizeIcon: { transform: [{ rotate: '90deg' }] },
-    unlink: { position: 'absolute', width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', zIndex: 9999, elevation: 6 },
+    unlink: { position: 'absolute', width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', zIndex: 99999, elevation: 6 },
     selectBar: { position: 'absolute', left: space.sm, right: space.sm, bottom: space.sm, zIndex: 60, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: space.xs, paddingVertical: space.xs, paddingHorizontal: space.sm, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, shadowColor: '#0A1628', shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 6 },
     linkHint: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.ink, paddingVertical: space.sm },
     tool: { minWidth: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center' },

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { allSourceMarks, markAt, centerCamera, clampCardSize, contentBounds, fitCamera, focusParam, focusView, hexToHsv, hsvToHex, isHexColor, linkCurve, normalizeHex, parseFocus, readableOn, sourceMarks, hexToHsl, hslToHex, packView, parseSpot, unpackView, inkFields, inkNear, inkPoints, thinInk, anchor, cardHeightFor, cropBox, hasLink, isUsableRect, linkLine, mergeById, nextSlot, normRect, pickWorkspace, tidyExcerptText, topZ } from '../src/workspace/logic'
 import type { Entry, Workspace } from '../src/workspace/types'
+import { pointInRects, rectsBounds, selectionRects, selectionText, toPageWords, wordNear } from '../src/workspace/textSelect'
 
 const entry = (o: Partial<Entry>): Entry => ({
   id: 'e', workspaceId: 'w', kind: 'excerpt', body: '', color: null, x: 0, y: 0, w: 100, h: 50, z: 0,
@@ -305,5 +306,54 @@ describe('source marks on the document', () => {
     expect(markAt(marks, 0.25, 0.25)).toBe('b')
     expect(markAt(marks, 0.5, 0.5)).toBe('a')
     expect(markAt(marks, 0.9, 0.9)).toBeNull()
+  })
+})
+
+describe('ink that lives on a card', () => {
+  it('does not stretch the canvas bounds', () => {
+    const list = [
+      entry({ id: 'a', x: 100, y: 100, w: 100, h: 50 }),
+      entry({ id: 'i', kind: 'ink', fromId: 'a', x: 2, y: 3, w: 10, h: 10, body: JSON.stringify([0, 0, 5, 5]) }),
+    ]
+    expect(contentBounds(list, 'w')).toEqual({ x: 100, y: 100, w: 100, h: 50 })
+  })
+})
+
+describe('text selection', () => {
+  const word = (t: string, x: number, y: number, w = 40, h = 20) => ({ t, x, y, w, h })
+  const page = toPageWords({
+    width: 400,
+    height: 400,
+    words: [word('The', 20, 20), word('quick', 70, 20), word('brown', 120, 20), word('fox', 20, 60), word('jumps', 70, 60), word('over', 120, 60), word('dogs', 20, 100)],
+  })
+  it('orders words by line', () => {
+    expect(page.words.map((w) => w.t).join(' ')).toBe('The quick brown fox jumps over dogs')
+  })
+  it('highlights only the words, line by line', () => {
+    const rects = selectionRects(page, 1, 4)
+    expect(rects).toHaveLength(2)
+    expect(rects[0].x).toBeLessThan(0.2)
+    expect(rects[0].x).toBeGreaterThan(0.15)
+    expect(rects[0].x + rects[0].w).toBeGreaterThan(0.39)
+    expect(rects[1].x + rects[1].w).toBeLessThan(0.29)
+  })
+  it('does not highlight blank space between lines', () => {
+    const rects = selectionRects(page, 0, 6)
+    expect(rects).toHaveLength(3)
+    expect(pointInRects(rects, 0.2, 0.125)).toBe(false)
+    expect(pointInRects(rects, 0.1, 0.07)).toBe(true)
+  })
+  it('works whichever way the finger moved', () => {
+    expect(selectionRects(page, 4, 1)).toEqual(selectionRects(page, 1, 4))
+    expect(selectionText(page, 4, 1)).toBe('quick brown\nfox jumps')
+  })
+  it('snaps to the nearest word only when it is close', () => {
+    expect(wordNear(page, 25, 30)).toBe(0)
+    expect(wordNear(page, 60, 200)).toBe(-1)
+  })
+  it('bounds the lines for the card', () => {
+    const b = rectsBounds(selectionRects(page, 1, 4))
+    expect(b?.y).toBeLessThan(0.06)
+    expect(rectsBounds([])).toBeNull()
   })
 })

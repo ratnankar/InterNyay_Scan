@@ -83,7 +83,7 @@ export function FilterStrip({
 
   return (
     <View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scroll} contentContainerStyle={styles.row}>
+      <ScrollView showsVerticalScrollIndicator={false} horizontal showsHorizontalScrollIndicator={false} style={styles.scroll} contentContainerStyle={styles.row}>
         {FILTERS.map((f) => {
           const on = page.filter === f.id
           return (
