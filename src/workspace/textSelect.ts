@@ -21,34 +21,77 @@ export function wordNear(pw: PageWords, x: number, y: number, factor = 1.8): num
   return wordGap(w, x, y) <= Math.max(8, w.h * factor) ? i : -1
 }
 
+const clamp01 = (n: number) => Math.min(1, Math.max(0, n))
+
+type Run = { x1: number; y1: number; x2: number; y2: number; h: number }
+
+// Hugs the words: one box per run of words on a line. A run breaks where the gap between two
+// neighbouring words is wide (table columns, side-by-side text), so empty space is never painted.
+function runsOf(pw: PageWords, indices: number[]): Run[] {
+  const byLine = new Map<number, PickWord[]>()
+  for (const i of indices) {
+    const w = pw.words[i]
+    if (!w) continue
+    const list = byLine.get(w.line)
+    if (list) list.push(w)
+    else byLine.set(w.line, [w])
+  }
+  const runs: Run[] = []
+  for (const [, list] of [...byLine.entries()].sort((p, q) => p[0] - q[0])) {
+    list.sort((p, q) => p.x - q.x)
+    let cur: Run | null = null
+    for (const w of list) {
+      if (cur && w.x - cur.x2 <= Math.max(cur.h, w.h) * 1.4) {
+        cur.x2 = Math.max(cur.x2, w.x + w.w)
+        cur.y1 = Math.min(cur.y1, w.y)
+        cur.y2 = Math.max(cur.y2, w.y + w.h)
+        cur.h = Math.max(cur.h, w.h)
+      } else {
+        if (cur) runs.push(cur)
+        cur = { x1: w.x, y1: w.y, x2: w.x + w.w, y2: w.y + w.h, h: w.h }
+      }
+    }
+    if (cur) runs.push(cur)
+  }
+  return runs
+}
+
+function runsToRects(pw: PageWords, runs: Run[]): Rect[] {
+  return runs.map((l) => {
+    const padX = l.h * 0.12
+    const padY = l.h * 0.06
+    const x = clamp01((l.x1 - padX) / pw.width)
+    const y = clamp01((l.y1 - padY) / pw.height)
+    return { x, y, w: clamp01((l.x2 + padX) / pw.width) - x, h: clamp01((l.y2 + padY) / pw.height) - y }
+  })
+}
+
 export function selectionRects(pw: PageWords, a: number, b: number): Rect[] {
   if (pw.words.length === 0 || pw.width <= 0 || pw.height <= 0) return []
   const lo = Math.max(0, Math.min(a, b))
   const hi = Math.min(pw.words.length - 1, Math.max(a, b))
-  const byLine = new Map<number, { x1: number; y1: number; x2: number; y2: number; h: number }>()
-  for (const i of rangeBetween(lo, hi)) {
+  return runsToRects(pw, runsOf(pw, rangeBetween(lo, hi)))
+}
+
+// The words that sit inside a dragged area (rect is 0..1 of the page). A word counts when its centre
+// is inside, so a word the edge only grazes is left out. Used to turn an area pick into tight line boxes.
+export function wordsInRect(pw: PageWords, rect: Rect): number[] {
+  if (pw.width <= 0 || pw.height <= 0) return []
+  const out: number[] = []
+  for (let i = 0; i < pw.words.length; i++) {
     const w = pw.words[i]
-    if (!w) continue
-    const cur = byLine.get(w.line)
-    if (!cur) byLine.set(w.line, { x1: w.x, y1: w.y, x2: w.x + w.w, y2: w.y + w.h, h: w.h })
-    else {
-      cur.x1 = Math.min(cur.x1, w.x)
-      cur.y1 = Math.min(cur.y1, w.y)
-      cur.x2 = Math.max(cur.x2, w.x + w.w)
-      cur.y2 = Math.max(cur.y2, w.y + w.h)
-      cur.h = Math.max(cur.h, w.h)
-    }
+    const cx = (w.x + w.w / 2) / pw.width
+    const cy = (w.y + w.h / 2) / pw.height
+    if (cx >= rect.x && cx <= rect.x + rect.w && cy >= rect.y && cy <= rect.y + rect.h) out.push(i)
   }
-  const clamp = (n: number) => Math.min(1, Math.max(0, n))
-  return [...byLine.entries()]
-    .sort((p, q) => p[0] - q[0])
-    .map(([, l]) => {
-      const padX = l.h * 0.18
-      const padY = l.h * 0.1
-      const x = clamp((l.x1 - padX) / pw.width)
-      const y = clamp((l.y1 - padY) / pw.height)
-      return { x, y, w: clamp((l.x2 + padX) / pw.width) - x, h: clamp((l.y2 + padY) / pw.height) - y }
-    })
+  return out
+}
+
+// Tight boxes for an area pick, or [] when there is no text in it (a picture).
+export function areaRects(pw: PageWords, rect: Rect): Rect[] {
+  const inside = wordsInRect(pw, rect)
+  if (inside.length === 0) return []
+  return runsToRects(pw, runsOf(pw, inside))
 }
 
 export function rectsBounds(rects: Rect[]): Rect | null {

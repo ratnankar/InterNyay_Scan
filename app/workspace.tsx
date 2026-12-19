@@ -43,6 +43,7 @@ export default function WorkspaceScreen() {
           clientId: doc.clientId != null ? String(doc.clientId) : '',
           docType: doc.type ?? '',
           focus: focusParam(entry),
+          mark: entry.id,
         },
       })
     } catch (e) {
