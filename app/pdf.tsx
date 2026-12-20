@@ -60,6 +60,7 @@ const NO_MARKS: MarkView[] = []
 const NO_RECTS: Rect[] = []
 type WordState = PageWords | 'reading' | 'failed' | undefined
 type MarkInfo = { id: string; page: number; rect: Rect }
+const LINK_BAR = '#14B8A6' // teal, so it is never confused with the blue connector line
 const TICKS = ['#FFC400', '#2F80ED', '#34C759', '#FF6B6B'] as const
 
 type PageProps = {
@@ -122,7 +123,7 @@ const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, 
       {near
         ? marks.flatMap((m) => [
             ...m.rects.map((r, k) => <View key={`${m.id}:${k}`} pointerEvents="none" style={[m.fallback ? styles.sourceBox : styles.sourceMark, { left: r.x * cw, top: r.y * ch, width: r.w * cw, height: r.h * ch }]} />),
-            <View key={`${m.id}:bar`} pointerEvents="none" style={[styles.linkBar, { left: Math.min(cw - 7, (m.rect.x + m.rect.w) * cw + 4), top: m.rects.length > 0 ? Math.min(...m.rects.map((r) => r.y)) * ch : m.rect.y * ch, height: Math.max(8, (m.rects.length > 0 ? Math.max(...m.rects.map((r) => r.y + r.h)) - Math.min(...m.rects.map((r) => r.y)) : m.rect.h) * ch) }]} />,
+            <View key={`${m.id}:bar`} pointerEvents="none" style={[styles.linkBar, { left: cw - 6, top: m.rects.length > 0 ? Math.min(...m.rects.map((r) => r.y)) * ch : m.rect.y * ch, height: Math.max(8, (m.rects.length > 0 ? Math.max(...m.rects.map((r) => r.y + r.h)) - Math.min(...m.rects.map((r) => r.y)) : m.rect.h) * ch) }]} />,
           ])
         : null}
       {near ? sel.map((r, k) => <View key={`s${k}`} pointerEvents="none" style={[styles.selMark, { left: r.x * cw, top: r.y * ch, width: r.w * cw, height: r.h * ch }]} />) : null}
@@ -645,8 +646,7 @@ export default function PdfViewer() {
       const lines = lineMap[m.id]
       const rects = lines && lines.length > 0 ? lines : [m.rect]
       const b = rectsBounds(rects) ?? m.rect
-      const bx = Math.min(0.96, b.x + b.w + 0.004)
-      ;(out[m.page] ??= []).push({ id: m.id, rect: b, rects, bar: { x: bx, y: b.y, w: 0.04, h: b.h }, fallback: !(lines && lines.length > 0) })
+      ;(out[m.page] ??= []).push({ id: m.id, rect: b, rects, bar: { x: 0.955, y: b.y, w: 0.045, h: b.h }, fallback: !(lines && lines.length > 0) })
     }
     return out
   }, [markList, lineMap])
@@ -1215,7 +1215,7 @@ export default function PdfViewer() {
               />
             ))}
           </Reanimated.View>
-          <Reanimated.View pointerEvents="none" style={[styles.thumb, thumbStyle]} />
+          {wsOn ? <Reanimated.View pointerEvents="none" style={[styles.thumb, thumbStyle]} /> : null}
           {wsOn && total.current > 0
             ? Object.entries(markPages).flatMap(([page, list]) =>
                 list.map((m, k) => {
@@ -1427,10 +1427,10 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   // A real highlighter: the colour is multiplied into the page, so the text underneath stays sharp and dark.
   sourceMark: { position: 'absolute', backgroundColor: 'rgba(255,221,45,0.62)', borderRadius: 2, mixBlendMode: 'multiply' },
   sourceBox: { position: 'absolute', borderWidth: 1.5, borderColor: 'rgba(240,180,0,0.85)', backgroundColor: 'rgba(255,221,45,0.10)', borderRadius: 3 },
-  linkBar: { position: 'absolute', width: 3.5, borderRadius: 2, backgroundColor: WS_BLUE },
+  linkBar: { position: 'absolute', width: 2.5, borderRadius: 2, backgroundColor: LINK_BAR },
   selMark: { position: 'absolute', backgroundColor: 'rgba(120,128,142,0.5)', borderRadius: 2, mixBlendMode: 'multiply' },
   flash: { position: 'absolute', backgroundColor: 'rgba(255,150,20,0.5)', borderRadius: 4, shadowColor: '#FF9614', shadowOpacity: 0.9, shadowRadius: 6, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
-  thumb: { position: 'absolute', right: 2, top: 0, width: 4, borderRadius: 2, backgroundColor: WS_BLUE, opacity: 0 },
+  thumb: { position: 'absolute', right: 1, top: 0, width: 3, borderRadius: 2, backgroundColor: 'rgba(91,107,133,0.75)', opacity: 0 },
   tick: { position: 'absolute', left: 0, width: 6, height: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
   selectRect: { position: 'absolute', borderWidth: 2, borderColor: colors.bar, backgroundColor: 'rgba(22,56,111,0.18)', opacity: 0 },
   banner: { position: 'absolute', left: space.lg, right: space.lg, top: 46, minHeight: 40, borderRadius: 20, backgroundColor: colors.bar, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm },
