@@ -88,13 +88,11 @@ export default function WorkspaceScreen() {
         sizeRange={tray.widthRange}
         onSize={tray.onWidth}
         onNote={() => board.current?.addNote()}
-        onHeading={() => board.current?.addHeading()}
         canUndo={hist.canUndo}
         canRedo={hist.canRedo}
         onUndo={() => board.current?.undo()}
         onRedo={() => board.current?.redo()}
         onFit={() => board.current?.fit()}
-        onZoom={(f) => board.current?.zoom(f)}
       />
     </Screen>
   )

@@ -9,7 +9,7 @@ import * as ImageManipulator from 'expo-image-manipulator'
 import * as ImagePicker from 'expo-image-picker'
 import * as Print from 'expo-print'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, BackHandler, Image, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type ViewInstance, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Alert, BackHandler, Image, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewInstance, type ViewStyle, useWindowDimensions } from 'react-native'
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler'
 import Reanimated, { type SharedValue, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withSequence, withTiming } from 'react-native-reanimated'
 import PdfThumbnail, { PdfThumbnailErrorCodes } from 'react-native-pdf-thumbnail'
@@ -61,8 +61,21 @@ const NO_RECTS: Rect[] = []
 type WordState = PageWords | 'reading' | 'failed' | undefined
 type MarkInfo = { id: string; page: number; rect: Rect }
 const LINK_BAR = '#14B8A6' // teal, so it is never confused with the blue connector line
-const RAIL = 14 // width of the overview rail beside the pages
+const RAIL = 10 // room left beside the pages for the little colour marks
 const TICKS = ['#FFC400', '#2F80ED', '#34C759', '#FF6B6B'] as const
+
+// A little coloured mark beside the pages, level with the highlight it stands for. It follows the
+// camera, so it stays beside its highlight however far the document is zoomed or scrolled.
+function Tick({ y, h, color, camY, camS, viewH, base }: { y: number; h: number; color: string; camY: SharedValue<number>; camS: SharedValue<number>; viewH: SharedValue<number>; base: StyleProp<ViewStyle> }) {
+  const follow = useAnimatedStyle(() => {
+    const k = camS.get()
+    const top = camY.get() + y * k
+    const height = Math.max(5, h * k)
+    const gone = top + height < 0 || top > viewH.get()
+    return { opacity: gone ? 0 : 1, height, transform: [{ translateY: top }] }
+  })
+  return <Reanimated.View pointerEvents="none" style={[base, { backgroundColor: color }, follow]} />
+}
 
 type PageProps = {
   item: PageImage
@@ -161,15 +174,6 @@ export default function PdfViewer() {
   const camStyle = useAnimatedStyle(() => ({ transform: [{ translateX: camX.get() }, { translateY: camY.get() }, { scale: camS.get() }] }))
   const totalSV = useSharedValue(0)
   const viewHSV = useSharedValue(0)
-  const thumbStyle = useAnimatedStyle(() => {
-    const h = viewHSV.get()
-    const tall = totalSV.get() * camS.get()
-    if (h <= 0 || tall <= 0) return { opacity: 0, height: 0 }
-    // Same scale as the ticks, so the pill always sits over the part of the rail you are looking at.
-    const th = Math.min(h, Math.max(28, (h * h) / tall))
-    const at = Math.min(h - th, Math.max(0, (-camY.get() / tall) * h))
-    return { opacity: 1, height: th, transform: [{ translateY: at }] }
-  })
   const box = useRef<ViewInstance>(null)
   const view = useRef({ left: 0, top: 0, w: 0, h: 0 })
   const tops = useRef<{ top: number; height: number }[]>([])
@@ -1217,15 +1221,13 @@ export default function PdfViewer() {
               />
             ))}
           </Reanimated.View>
-          {wsOn ? <View pointerEvents="none" style={styles.rail} /> : null}
-          {wsOn ? <Reanimated.View pointerEvents="none" style={[styles.thumb, thumbStyle]} /> : null}
           {wsOn && total.current > 0
             ? Object.entries(markPages).flatMap(([page, list]) =>
                 list.map((m, k) => {
                   const slot = tops.current[Number(page)]
                   if (!slot) return null
-                  const at = (slot.top + 1 + m.rect.y * (slot.height - 2)) / total.current
-                  return <View key={m.id} pointerEvents="none" style={[styles.tick, { top: `${Math.min(99, at * 100)}%`, backgroundColor: TICKS[(Number(page) + k) % TICKS.length] }]} />
+                  const inner = slot.height - 2
+                  return <Tick key={m.id} y={slot.top + 1 + m.rect.y * inner} h={m.rect.h * inner} color={TICKS[(Number(page) + k) % TICKS.length]} camY={camY} camS={camS} viewH={viewHSV} base={styles.tick} />
                 }),
               )
             : null}
@@ -1394,13 +1396,11 @@ export default function PdfViewer() {
         sizeRange={tray.widthRange}
         onSize={tray.onWidth}
         onNote={() => withBoard(() => board.current?.addNote())}
-        onHeading={() => withBoard(() => board.current?.addHeading())}
         canUndo={boardHist.canUndo}
         canRedo={boardHist.canRedo}
         onUndo={() => board.current?.undo()}
         onRedo={() => board.current?.redo()}
         onFit={() => withBoard(() => board.current?.fit())}
-        onZoom={(f) => board.current?.zoom(f)}
       />
 
       <ActionSheet
@@ -1433,9 +1433,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   linkBar: { position: 'absolute', width: 2.5, borderRadius: 2, backgroundColor: LINK_BAR },
   selMark: { position: 'absolute', backgroundColor: 'rgba(120,128,142,0.5)', borderRadius: 2, mixBlendMode: 'multiply' },
   flash: { position: 'absolute', backgroundColor: 'rgba(255,150,20,0.5)', borderRadius: 4, shadowColor: '#FF9614', shadowOpacity: 0.9, shadowRadius: 6, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
-  rail: { position: 'absolute', left: 0, top: 0, bottom: 0, width: RAIL, backgroundColor: 'rgba(214,224,240,0.55)' },
-  thumb: { position: 'absolute', left: 3, top: 0, width: 8, borderRadius: 4, backgroundColor: 'rgba(51,72,102,0.88)', opacity: 0 },
-  tick: { position: 'absolute', left: 3, width: 8, height: 3, borderRadius: 2 },
+  tick: { position: 'absolute', left: 2, top: 0, width: 5, borderRadius: 3 },
   selectRect: { position: 'absolute', borderWidth: 2, borderColor: colors.bar, backgroundColor: 'rgba(22,56,111,0.18)', opacity: 0 },
   banner: { position: 'absolute', left: space.lg, right: space.lg, top: 46, minHeight: 40, borderRadius: 20, backgroundColor: colors.bar, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm },
   bannerText: { fontFamily: fonts.sansSemi, fontSize: 14, color: colors.white, textAlign: 'center' },

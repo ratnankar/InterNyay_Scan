@@ -52,7 +52,7 @@ function Silver({ path }: { path: string }) {
   )
 }
 
-function ToolArt({ tool, color, w }: { tool: ToolId; color: string; w: number }) {
+export function ToolArt({ tool, color, w }: { tool: ToolId; color: string; w: number }) {
   const k = w / BOARD_W
   return (
     <Canvas style={{ width: w, height: Math.round(BOARD_H * k) }} pointerEvents="none">
@@ -121,10 +121,10 @@ function ToolArt({ tool, color, w }: { tool: ToolId; color: string; w: number })
   )
 }
 
-const DOT = 34
+export const DOT = 34
 const RING = ['#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#00C7BE', '#007AFF', '#AF52DE', '#FF2D92', '#FF3B30']
 
-function ColorDot({ color, top, onPress }: { color: string; top: number; onPress: () => void }) {
+export function ColorDot({ color, top, onPress }: { color: string; top: number; onPress: () => void }) {
   return (
     <PressScale onPress={onPress} accessibilityRole="button" accessibilityLabel="Colour and thickness" hitSlop={8} style={[styles.dot, { marginTop: top }]}>
       <Canvas style={{ width: DOT, height: DOT }} pointerEvents="none">
