@@ -22,6 +22,21 @@ describe('selectionRects', () => {
   })
 })
 
+describe('line bands', () => {
+  it('gives every box on one line the same top and height', () => {
+    const pw = page([w('Shankar', 100, 100, 80, 18), w('hello', 600, 103, 60, 14), w('next', 100, 150, 50, 20)])
+    const rects = selectionRects(pw, 0, 1)
+    expect(rects).toHaveLength(2)
+    expect(rects[0].y).toBeCloseTo(rects[1].y, 6)
+    expect(rects[0].h).toBeCloseTo(rects[1].h, 6)
+  })
+  it('never lets a box run into the line below', () => {
+    const pw = page([w('a', 100, 100), w('b', 100, 124)])
+    const [first, second] = [selectionRects(pw, 0, 0)[0], selectionRects(pw, 1, 1)[0]]
+    expect(first.y + first.h).toBeLessThanOrEqual(second.y + 1e-9)
+  })
+})
+
 describe('areaRects', () => {
   const pw = page([w('in1', 100, 100), w('in2', 150, 100), w('out', 100, 600)])
   it('keeps only the words inside the dragged area', () => {

@@ -9,10 +9,11 @@ import * as ImageManipulator from 'expo-image-manipulator'
 import * as ImagePicker from 'expo-image-picker'
 import * as Print from 'expo-print'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, BackHandler, Image, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewInstance, type ViewStyle, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Alert, BackHandler, Image, StyleSheet, Text, View, type LayoutChangeEvent, type ViewInstance, useWindowDimensions } from 'react-native'
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler'
 import Reanimated, { type SharedValue, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withSequence, withTiming } from 'react-native-reanimated'
 import PdfThumbnail, { PdfThumbnailErrorCodes } from 'react-native-pdf-thumbnail'
+import { DocStrip, STRIP_WIDTH } from '@/components/DocStrip'
 import { PressScale } from '@/components/PressScale'
 import { WorkspaceDock } from '@/components/WorkspaceDock'
 import { ActionSheet } from '@/components/Sheet'
@@ -60,21 +61,56 @@ const NO_MARKS: MarkView[] = []
 const NO_RECTS: Rect[] = []
 type WordState = PageWords | 'reading' | 'failed' | undefined
 type MarkInfo = { id: string; page: number; rect: Rect }
-const LINK_BAR = '#14B8A6' // teal, so it is never confused with the blue connector line
-const RAIL = 10 // room left beside the pages for the little colour marks
-const TICKS = ['#FFC400', '#2F80ED', '#34C759', '#FF6B6B'] as const
+const LINK_BAR = '#2D9CDB'
+const RAIL_W = 16
+const TICKS = ['#FFD60A', '#2D9CDB', '#34C759', '#FF453A', '#E040FB'] as const
 
-// A little coloured mark beside the pages, level with the highlight it stands for. It follows the
-// camera, so it stays beside its highlight however far the document is zoomed or scrolled.
-function Tick({ y, h, color, camY, camS, viewH, base }: { y: number; h: number; color: string; camY: SharedValue<number>; camS: SharedValue<number>; viewH: SharedValue<number>; base: StyleProp<ViewStyle> }) {
-  const follow = useAnimatedStyle(() => {
+type RailMark = { id: string; at: number; color: string }
+
+function ScrollRail({ marks, camY, camS, totalSV, viewHSV, onSeek }: { marks: RailMark[]; camY: SharedValue<number>; camS: SharedValue<number>; totalSV: SharedValue<number>; viewHSV: SharedValue<number>; onSeek: (fraction: number) => void }) {
+  const styles = useStyles(makeStyles)
+  const [h, setH] = useState(0)
+  const heightSV = useSharedValue(0)
+  const thumb = useAnimatedStyle(() => {
+    const total = totalSV.get()
     const k = camS.get()
-    const top = camY.get() + y * k
-    const height = Math.max(5, h * k)
-    const gone = top + height < 0 || top > viewH.get()
-    return { opacity: gone ? 0 : 1, height, transform: [{ translateY: top }] }
+    const rail = heightSV.get()
+    if (total <= 0 || rail <= 0) return { opacity: 0 }
+    const height = Math.min(rail, Math.max(34, (viewHSV.get() / k / total) * rail))
+    const top = Math.min(rail - height, Math.max(0, (-camY.get() / k / total) * rail))
+    return { opacity: 1, height, transform: [{ translateY: top }] }
   })
-  return <Reanimated.View pointerEvents="none" style={[base, { backgroundColor: color }, follow]} />
+  const seek = (y: number) => {
+    if (h > 0) onSeek(Math.min(1, Math.max(0, y / h)))
+  }
+  const drag = usePanGesture({
+    runOnJS: true,
+    minDistance: 0,
+    onBegin: (e) => seek(e.y),
+    onUpdate: (e) => seek(e.y),
+  })
+  return (
+    <GestureDetector gesture={drag}>
+      <View
+        style={styles.rail}
+        onLayout={(e) => {
+          setH(e.nativeEvent.layout.height)
+          heightSV.set(e.nativeEvent.layout.height)
+        }}
+        accessibilityRole="adjustable"
+        accessibilityLabel="Scroll through the document"
+      >
+        {marks.map((m) => (
+          <View key={m.id} pointerEvents="none" style={[styles.dash, { top: Math.max(0, Math.min(h - 3, m.at * h - 1.5)), backgroundColor: m.color }]} />
+        ))}
+        <Reanimated.View pointerEvents="none" style={[styles.thumb, thumb]}>
+          <View style={styles.grip} />
+          <View style={styles.grip} />
+          <View style={styles.grip} />
+        </Reanimated.View>
+      </View>
+    </GestureDetector>
+  )
 }
 
 type PageProps = {
@@ -121,7 +157,8 @@ const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, 
   const flashStyle = useAnimatedStyle(() => ({ opacity: flashOpacity.get() }))
   return (
     <View style={[styles.pageWrap, { left: gutter - 1, top, width: w + 2, height: h }]} accessibilityLabel={`Page ${index + 1} of ${count}`}>
-      {near ? <Image source={{ uri: item.uri }} style={styles.flex} resizeMode="contain" resizeMethod="scale" fadeDuration={0} /> : null}
+      <View style={[styles.pageInner, { width: cw, height: ch }]}>
+      {near ? <Image source={{ uri: item.uri }} style={StyleSheet.absoluteFill} resizeMode="stretch" resizeMethod="scale" fadeDuration={0} /> : null}
       {near ? (
         <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
           {committed}
@@ -137,7 +174,7 @@ const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, 
       {near
         ? marks.flatMap((m) => [
             ...m.rects.map((r, k) => <View key={`${m.id}:${k}`} pointerEvents="none" style={[m.fallback ? styles.sourceBox : styles.sourceMark, { left: r.x * cw, top: r.y * ch, width: r.w * cw, height: r.h * ch }]} />),
-            <View key={`${m.id}:bar`} pointerEvents="none" style={[styles.linkBar, { left: cw - 6, top: m.rects.length > 0 ? Math.min(...m.rects.map((r) => r.y)) * ch : m.rect.y * ch, height: Math.max(8, (m.rects.length > 0 ? Math.max(...m.rects.map((r) => r.y + r.h)) - Math.min(...m.rects.map((r) => r.y)) : m.rect.h) * ch) }]} />,
+            <View key={`${m.id}:bar`} pointerEvents="none" style={[styles.linkBar, { left: cw - 4, top: m.rects.length > 0 ? Math.min(...m.rects.map((r) => r.y)) * ch : m.rect.y * ch, height: Math.max(8, (m.rects.length > 0 ? Math.max(...m.rects.map((r) => r.y + r.h)) - Math.min(...m.rects.map((r) => r.y)) : m.rect.h) * ch) }]} />,
           ])
         : null}
       {near ? sel.map((r, k) => <View key={`s${k}`} pointerEvents="none" style={[styles.selMark, { left: r.x * cw, top: r.y * ch, width: r.w * cw, height: r.h * ch }]} />) : null}
@@ -149,6 +186,7 @@ const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, 
           ))}
         </Reanimated.View>
       ) : null}
+      </View>
     </View>
   )
 })
@@ -431,7 +469,7 @@ export default function PdfViewer() {
         rectPage.set(-1)
       }
       const mine = ++stamp
-      if (later) requestAnimationFrame(() => (stamp === mine ? reset() : undefined))
+      if (later) requestAnimationFrame(() => requestAnimationFrame(() => (stamp === mine ? reset() : undefined)))
       else reset()
       setInk((cur) => (cur.page === -1 ? cur : { page: -1, ink: NO_INK }))
     }
@@ -633,8 +671,9 @@ export default function PdfViewer() {
   }
 
   const [paneW, setPaneW] = useState(0)
-  const gutter = wsOn ? RAIL + space.xs : space.lg
-  const pageWidth = Math.max(80, (wsOn && paneW > 0 ? paneW : width) - gutter * 2)
+  const gutter = wsOn ? space.sm : space.lg
+  const viewW = wsOn && paneW > 0 ? paneW - RAIL_W : width
+  const pageWidth = Math.max(80, viewW - gutter * 2)
   const markList = useWorkspaces((st) => (wsOn && wsId ? JSON.stringify(allSourceMarks(st.entries, wsId, docId ?? null, name ?? null)) : ''))
   useEffect(() => {
     if (!markList) return
@@ -1183,6 +1222,20 @@ export default function PdfViewer() {
     if (w > 0) setPaneW(w)
   }
 
+  const railMarks: RailMark[] =
+    total.current > 0
+      ? Object.entries(markPages).flatMap(([page, list]) => {
+          const slot = tops.current[Number(page)]
+          if (!slot) return []
+          return list.map((m, k) => ({ id: m.id, at: (slot.top + 1 + m.rect.y * (slot.height - 2)) / total.current, color: TICKS[(Number(page) + k) % TICKS.length] }))
+        })
+      : []
+  const seekRail = (fraction: number) => {
+    stop()
+    const { x, s } = cam.current
+    move(x, view.current.h / 2 - fraction * total.current * s, s)
+  }
+
   const viewer =
     failed && (pages?.length ?? 0) === 0 ? (
       <EmptyState icon="file-text" title="This PDF could not be shown" message="You can still share or save it using the button at the top." />
@@ -1194,7 +1247,7 @@ export default function PdfViewer() {
     ) : (
       <GestureDetector gesture={touchPage}>
         <View ref={box} style={styles.viewport} onLayout={onLayout}>
-          <Reanimated.View style={[styles.sheet, { width: wsOn && paneW > 0 ? paneW : width, height: total.current }, camStyle]}>
+          <Reanimated.View style={[styles.sheet, { width: viewW, height: total.current }, camStyle]}>
             {pages.map((item, index) => (
               <ViewerPage
                 key={`${index}-${item.uri}`}
@@ -1221,16 +1274,6 @@ export default function PdfViewer() {
               />
             ))}
           </Reanimated.View>
-          {wsOn && total.current > 0
-            ? Object.entries(markPages).flatMap(([page, list]) =>
-                list.map((m, k) => {
-                  const slot = tops.current[Number(page)]
-                  if (!slot) return null
-                  const inner = slot.height - 2
-                  return <Tick key={m.id} y={slot.top + 1 + m.rect.y * inner} h={m.rect.h * inner} color={TICKS[(Number(page) + k) % TICKS.length]} camY={camY} camS={camS} viewH={viewHSV} base={styles.tick} />
-                }),
-              )
-            : null}
         </View>
       </GestureDetector>
     )
@@ -1314,26 +1357,7 @@ export default function PdfViewer() {
   return (
     <Screen>
       <View ref={rowRef} style={styles.wsRow}>
-        {stripOpen ? (
-          <View style={styles.strip}>
-            <PressScale onPress={() => setPhotoMenu(true)} style={styles.stripAdd} accessibilityRole="button" accessibilityLabel="Add a document to the workspace">
-              {collecting ? <ActivityIndicator color={WS_BLUE} /> : <Feather name="plus" size={26} color={WS_BLUE} />}
-            </PressScale>
-            <Text style={styles.stripAddText}>Add Document</Text>
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.stripList}>
-              {strip.map((d) => (
-                <PressScale key={d.id} onPress={() => askOpenDoc(d)} style={styles.stripItem} accessibilityRole="button" accessibilityLabel={`Open ${d.name}`} accessibilityState={{ selected: d.id === docId }}>
-                  <View style={[styles.stripPage, d.id === docId && styles.stripPageOn]}>
-                    <Feather name="file-text" size={20} color={d.id === docId ? WS_BLUE : '#7A8798'} />
-                  </View>
-                  <Text style={[styles.stripName, d.id === docId && styles.stripNameOn]} numberOfLines={3}>
-                    {d.name}
-                  </Text>
-                </PressScale>
-              ))}
-            </ScrollView>
-          </View>
-        ) : null}
+        {stripOpen ? <DocStrip docs={strip} currentId={docId} currentUri={pages?.[0]?.uri} adding={collecting} onAdd={() => setPhotoMenu(true)} onOpen={askOpenDoc} /> : null}
 
         <View style={[styles.pane, styles.paneWs, !showPdf && styles.hidden]} onLayout={onPaneLayout}>
           <View style={styles.titleBar}>
@@ -1348,7 +1372,10 @@ export default function PdfViewer() {
             </View>
             {editing ? <UndoRedo canUndo={canUndo} canRedo={canRedo} onUndo={() => useMarkup.getState().undo()} onRedo={() => useMarkup.getState().redo()} /> : <View style={styles.titleBtn} />}
           </View>
-          {viewer}
+          <View style={styles.paneBody}>
+            <ScrollRail marks={railMarks} camY={camY} camS={camS} totalSV={totalSV} viewHSV={viewHSV} onSeek={seekRail} />
+            {viewer}
+          </View>
         </View>
 
         <View style={[styles.boardPane, !showBoard && styles.hidden]}>
@@ -1361,18 +1388,18 @@ export default function PdfViewer() {
           )}
         </View>
 
-        <PressScale onPress={cycleLayout} style={[styles.handle, { marginLeft: (stripOpen ? 33 : 0) - 16 }]} accessibilityRole="button" accessibilityLabel={layout === 'split' ? 'Show only the document' : layout === 'pdf' ? 'Show only the workspace' : 'Show both'}>
+        <PressScale onPress={cycleLayout} style={[styles.handle, { marginLeft: (stripOpen ? STRIP_WIDTH / 2 : 0) - 16 }]} accessibilityRole="button" accessibilityLabel={layout === 'split' ? 'Show only the document' : layout === 'pdf' ? 'Show only the workspace' : 'Show both'}>
           <Feather name={layout === 'split' ? 'code' : layout === 'pdf' ? 'chevrons-right' : 'chevrons-left'} size={16} color="#FFFFFF" />
         </PressScale>
         {connector ? (
           <Reanimated.View style={[StyleSheet.absoluteFill, connectorStyle]} pointerEvents="none">
             <Canvas style={StyleSheet.absoluteFill}>
-              <Path path={connectorPath(connector.a, connector.b)} color="#2F80ED" style="stroke" strokeWidth={5} strokeCap="round" opacity={0.18} />
-              <Path path={connectorPath(connector.a, connector.b)} color="#2F80ED" style="stroke" strokeWidth={1.8} strokeCap="round" opacity={0.95} />
+              <Path path={connectorPath(connector.a, connector.b)} color="#2D9CDB" style="stroke" strokeWidth={5} strokeCap="round" opacity={0.18} />
+              <Path path={connectorPath(connector.a, connector.b)} color="#2D9CDB" style="stroke" strokeWidth={1.8} strokeCap="round" opacity={0.95} />
               <Circle cx={connector.a.x} cy={connector.a.y} r={8} color="#FFFFFF" />
-              <Circle cx={connector.a.x} cy={connector.a.y} r={5.5} color="#2F80ED" />
+              <Circle cx={connector.a.x} cy={connector.a.y} r={5.5} color="#2D9CDB" />
               <Circle cx={connector.b.x} cy={connector.b.y} r={4.5} color="#FFFFFF" />
-              <Circle cx={connector.b.x} cy={connector.b.y} r={3} color="#2F80ED" />
+              <Circle cx={connector.b.x} cy={connector.b.y} r={3} color="#2D9CDB" />
             </Canvas>
           </Reanimated.View>
         ) : null}
@@ -1425,15 +1452,19 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   iconBtn: { width: hit, height: hit, alignItems: 'center', justifyContent: 'center' },
   viewport: { flex: 1, overflow: 'hidden' },
   sheet: { position: 'absolute', left: 0, top: 0, transformOrigin: 'top left' },
-  pageWrap: { position: 'absolute', left: space.lg - 1, backgroundColor: '#FFFFFF', overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(60,72,92,0.28)', borderRadius: 2, elevation: 3, shadowColor: '#1B2740', shadowOpacity: 0.18, shadowRadius: 5, shadowOffset: { width: 0, height: 2 } },
+  pageWrap: { position: 'absolute', left: space.lg - 1, backgroundColor: '#FFFFFF', overflow: 'hidden', borderRadius: 2, elevation: 3, shadowColor: '#1B2740', shadowOpacity: 0.18, shadowRadius: 5, shadowOffset: { width: 0, height: 2 } },
+  pageInner: { position: 'absolute', left: 1, top: 1, overflow: 'hidden' },
   ocr: { fontFamily: fonts.sansMedium, fontSize: 14, color: colors.ink },
-  // A real highlighter: the colour is multiplied into the page, so the text underneath stays sharp and dark.
-  sourceMark: { position: 'absolute', backgroundColor: 'rgba(255,221,45,0.62)', borderRadius: 2, mixBlendMode: 'multiply' },
+  sourceMark: { position: 'absolute', backgroundColor: 'rgba(255,224,0,0.64)', borderRadius: 1, mixBlendMode: 'multiply' },
   sourceBox: { position: 'absolute', borderWidth: 1.5, borderColor: 'rgba(240,180,0,0.85)', backgroundColor: 'rgba(255,221,45,0.10)', borderRadius: 3 },
-  linkBar: { position: 'absolute', width: 2.5, borderRadius: 2, backgroundColor: LINK_BAR },
+  linkBar: { position: 'absolute', width: 2, borderRadius: 1, backgroundColor: LINK_BAR },
   selMark: { position: 'absolute', backgroundColor: 'rgba(120,128,142,0.5)', borderRadius: 2, mixBlendMode: 'multiply' },
   flash: { position: 'absolute', backgroundColor: 'rgba(255,150,20,0.5)', borderRadius: 4, shadowColor: '#FF9614', shadowOpacity: 0.9, shadowRadius: 6, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
-  tick: { position: 'absolute', left: 2, top: 0, width: 5, borderRadius: 3 },
+  rail: { width: RAIL_W, backgroundColor: '#E1E8F3' },
+  dash: { position: 'absolute', left: 4, width: 8, height: 3, borderRadius: 2 },
+  thumb: { position: 'absolute', left: 3, top: 0, width: 10, borderRadius: 5, backgroundColor: '#3E5877', alignItems: 'center', justifyContent: 'center', gap: 2 },
+  grip: { width: 6, height: 1.5, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.55)' },
+  paneBody: { flex: 1, flexDirection: 'row' },
   selectRect: { position: 'absolute', borderWidth: 2, borderColor: colors.bar, backgroundColor: 'rgba(22,56,111,0.18)', opacity: 0 },
   banner: { position: 'absolute', left: space.lg, right: space.lg, top: 46, minHeight: 40, borderRadius: 20, backgroundColor: colors.bar, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm },
   bannerText: { fontFamily: fonts.sansSemi, fontSize: 14, color: colors.white, textAlign: 'center' },
@@ -1451,15 +1482,6 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   zoomText: { fontFamily: fonts.sansMedium, fontSize: 13, color: colors.inkSoft },
   off: { opacity: 0.35 },
   wsRow: { flex: 1, flexDirection: 'row', backgroundColor: '#DCE7F6' },
-  strip: { width: 62, alignItems: 'center', paddingTop: space.sm, backgroundColor: '#F2F5FA', borderRightWidth: 1, borderRightColor: colors.line },
-  stripAdd: { width: 40, height: 40, borderRadius: 8, borderWidth: 1.5, borderColor: WS_BLUE, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' },
-  stripAddText: { fontFamily: fonts.sansMedium, fontSize: 9, color: '#3B4756', marginTop: 2, marginBottom: space.sm },
-  stripList: { paddingBottom: space.md, gap: space.sm, alignItems: 'center' },
-  stripItem: { width: 62, alignItems: 'center', gap: 2 },
-  stripPage: { width: 44, height: 56, borderRadius: 4, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#C3D0E3', alignItems: 'center', justifyContent: 'center' },
-  stripPageOn: { borderColor: WS_BLUE, borderWidth: 2, backgroundColor: '#E8F1FF' },
-  stripName: { fontFamily: fonts.sans, fontSize: 9, lineHeight: 11, textAlign: 'center', color: '#3B4756' },
-  stripNameOn: { color: WS_BLUE },
   pane: { flex: 1, backgroundColor: colors.surface },
   paneWs: { backgroundColor: '#E6EBF2' },
   boardPane: { flex: 1 },

@@ -124,15 +124,16 @@ export function ToolArt({ tool, color, w }: { tool: ToolId; color: string; w: nu
 export const DOT = 34
 const RING = ['#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#00C7BE', '#007AFF', '#AF52DE', '#FF2D92', '#FF3B30']
 
-export function ColorDot({ color, top, onPress }: { color: string; top: number; onPress: () => void }) {
+export function ColorDot({ color, top, onPress, size = DOT }: { color: string; top: number; onPress: () => void; size?: number }) {
+  const ring = Math.max(2, Math.round(size / 11))
   return (
-    <PressScale onPress={onPress} accessibilityRole="button" accessibilityLabel="Colour and thickness" hitSlop={8} style={[styles.dot, { marginTop: top }]}>
-      <Canvas style={{ width: DOT, height: DOT }} pointerEvents="none">
-        <Circle cx={DOT / 2} cy={DOT / 2} r={DOT / 2 - 2} style="stroke" strokeWidth={3}>
-          <SweepGradient c={vec(DOT / 2, DOT / 2)} colors={RING} />
+    <PressScale onPress={onPress} accessibilityRole="button" accessibilityLabel="Colour and thickness" hitSlop={10} style={[styles.dot, { width: size, height: size, marginTop: top }]}>
+      <Canvas style={{ width: size, height: size }} pointerEvents="none">
+        <Circle cx={size / 2} cy={size / 2} r={size / 2 - ring / 2} style="stroke" strokeWidth={ring}>
+          <SweepGradient c={vec(size / 2, size / 2)} colors={RING} />
         </Circle>
-        <Circle cx={DOT / 2} cy={DOT / 2} r={DOT / 2 - 7} color={color} />
-        <Circle cx={DOT / 2} cy={DOT / 2} r={DOT / 2 - 7} style="stroke" strokeWidth={1} color="rgba(255,255,255,0.18)" />
+        <Circle cx={size / 2} cy={size / 2} r={size / 2 - ring - 3} color={color} />
+        <Circle cx={size / 2} cy={size / 2} r={size / 2 - ring - 3} style="stroke" strokeWidth={1} color="rgba(255,255,255,0.18)" />
       </Canvas>
     </PressScale>
   )

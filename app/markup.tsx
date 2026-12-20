@@ -119,7 +119,7 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
         liveShape.set([])
       }
       const mine = ++stamp
-      if (later) requestAnimationFrame(() => (stamp === mine ? reset() : undefined))
+      if (later) requestAnimationFrame(() => requestAnimationFrame(() => (stamp === mine ? reset() : undefined)))
       else reset()
       setErasing([])
       setTouch(null)

@@ -247,8 +247,10 @@ export default function Annotate() {
     () => (page ? { ...page, strokes, texts, pageSize: 'auto', photoScale: 1, photoX: 0, photoY: 0, rev: edit } : undefined),
     [page, strokes, texts, edit],
   )
+  const session = useRef(newId()).current
+  const holdInk = useRef(false)
   // Zoomed in, the picture is drawn larger so it stays sharp.
-  const preview = usePreview(working, view.z > 1.6 ? 2400 : 1400, 60, `ann${page?.rev ?? 0}`)
+  const preview = usePreview(working, view.z > 1.6 ? 2400 : 1400, 60, `ann${page?.rev ?? 0}:${session}`)
 
   const drawing = mode === 'markup' && tool !== 'eraser' && tool !== 'lasso'
   const kind: StrokeKind = mode === 'magic' ? 'magic' : mode === 'cleanup' ? 'clean' : tool === 'highlight' ? 'highlight' : tool === 'pencil' ? 'pencil' : 'pen'
@@ -276,6 +278,18 @@ export default function Annotate() {
   }
   const commitRef = useRef(commit)
   commitRef.current = commit
+
+  useEffect(() => {
+    if (!holdInk.current) return
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (!holdInk.current) return
+        holdInk.current = false
+        live.set([])
+        liveShape.set([])
+      }),
+    )
+  }, [edit, live, liveShape])
 
   const cancelRef = useRef<() => void>(() => undefined)
 
@@ -347,14 +361,16 @@ export default function Annotate() {
       }
       if (erased.size !== before) setErasing([...erased])
     }
-    const reset = () => {
+    const reset = (keepInk = false) => {
       points = []
       lasso = []
       erased = new Set()
       moved = { x: 0, y: 0 }
-      live.set([])
+      if (!keepInk) {
+        live.set([])
+        liveShape.set([])
+      }
       lens.set(0)
-      liveShape.set([])
       lassoPx.set([])
       setErasing([])
       setShift(null)
@@ -363,6 +379,9 @@ export default function Annotate() {
 
     return {
       begin: (x: number, y: number) => {
+        holdInk.current = false
+        live.set([])
+        liveShape.set([])
         origin = { x, y }
         points = []
         lasso = []
@@ -433,7 +452,17 @@ export default function Annotate() {
       end: (canceled: boolean) => {
         const cur = state.current
         const done = { action, points, lasso, erased, moved, start, last, skip: dropped || (canceled && travelled) }
-        reset()
+        const keepInk = !done.skip && (done.action === 'free' || done.action === 'shape')
+        reset(keepInk)
+        if (keepInk) {
+          holdInk.current = true
+          setTimeout(() => {
+            if (!holdInk.current) return
+            holdInk.current = false
+            live.set([])
+            liveShape.set([])
+          }, 400)
+        }
         dropped = false
         travelled = false
         if (done.skip) return
@@ -702,7 +731,10 @@ export default function Annotate() {
       <GestureDetector gesture={stage}>
         <View style={styles.stage} onLayout={onLayout}>
           <Animated.View pointerEvents="none" style={[styles.overlay, styles.overlayOrigin, overlayStyle]}>
-            <SwapImage uri={preview.uri} tag={preview.rev} onShown={(t) => setShownRev(t ?? -1)} />
+            <SwapImage uri={preview.uri} tag={preview.rev} onShown={(t) => {
+                const next = t ?? -1
+                requestAnimationFrame(() => requestAnimationFrame(() => setShownRev(next)))
+              }} />
             <Canvas style={styles.overlay} pointerEvents="none">
               {overlay.map((o, i) => {
                 const style = liveStyle(o.stroke.kind, o.stroke.color)
@@ -774,7 +806,7 @@ export default function Annotate() {
               ))
             : null}
 
-          {preview.busy ? (
+          {preview.busy && !preview.uri ? (
             <View style={styles.busy} pointerEvents="none">
               <ActivityIndicator color="#FFFFFF" />
             </View>

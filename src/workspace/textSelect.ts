@@ -23,10 +23,46 @@ export function wordNear(pw: PageWords, x: number, y: number, factor = 1.8): num
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n))
 
-type Run = { x1: number; y1: number; x2: number; y2: number; h: number }
+type Band = { top: number; bottom: number }
+type Run = { line: number; x1: number; x2: number; h: number }
 
-// Hugs the words: one box per run of words on a line. A run breaks where the gap between two
-// neighbouring words is wide (table columns, side-by-side text), so empty space is never painted.
+const bandCache = new WeakMap<PageWords, Map<number, Band>>()
+
+function quantile(values: number[], q: number): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  const at = (sorted.length - 1) * q
+  const lo = Math.floor(at)
+  const hi = Math.ceil(at)
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (at - lo)
+}
+
+function bandsOf(pw: PageWords): Map<number, Band> {
+  const known = bandCache.get(pw)
+  if (known) return known
+  const byLine = new Map<number, PickWord[]>()
+  for (const w of pw.words) {
+    const list = byLine.get(w.line)
+    if (list) list.push(w)
+    else byLine.set(w.line, [w])
+  }
+  const ids = [...byLine.keys()].sort((a, b) => a - b)
+  const raw = ids.map((id) => {
+    const list = byLine.get(id) ?? []
+    const top = quantile(list.map((w) => w.y), 0.25)
+    const bottom = Math.max(quantile(list.map((w) => w.y + w.h), 0.75), top + quantile(list.map((w) => w.h), 0.5))
+    return { id, top, bottom }
+  })
+  const out = new Map<number, Band>()
+  raw.forEach((b, i) => {
+    const h = Math.max(1, b.bottom - b.top)
+    const gapUp = i > 0 ? Math.max(0, b.top - raw[i - 1].bottom) : h
+    const gapDown = i < raw.length - 1 ? Math.max(0, raw[i + 1].top - b.bottom) : h
+    out.set(b.id, { top: b.top - Math.min(h * 0.2, gapUp / 2), bottom: b.bottom + Math.min(h * 0.2, gapDown / 2) })
+  })
+  bandCache.set(pw, out)
+  return out
+}
+
 function runsOf(pw: PageWords, indices: number[]): Run[] {
   const byLine = new Map<number, PickWord[]>()
   for (const i of indices) {
@@ -37,18 +73,16 @@ function runsOf(pw: PageWords, indices: number[]): Run[] {
     else byLine.set(w.line, [w])
   }
   const runs: Run[] = []
-  for (const [, list] of [...byLine.entries()].sort((p, q) => p[0] - q[0])) {
+  for (const [line, list] of [...byLine.entries()].sort((p, q) => p[0] - q[0])) {
     list.sort((p, q) => p.x - q.x)
     let cur: Run | null = null
     for (const w of list) {
       if (cur && w.x - cur.x2 <= Math.max(cur.h, w.h) * 1.4) {
         cur.x2 = Math.max(cur.x2, w.x + w.w)
-        cur.y1 = Math.min(cur.y1, w.y)
-        cur.y2 = Math.max(cur.y2, w.y + w.h)
         cur.h = Math.max(cur.h, w.h)
       } else {
         if (cur) runs.push(cur)
-        cur = { x1: w.x, y1: w.y, x2: w.x + w.w, y2: w.y + w.h, h: w.h }
+        cur = { line, x1: w.x, x2: w.x + w.w, h: w.h }
       }
     }
     if (cur) runs.push(cur)
@@ -57,12 +91,13 @@ function runsOf(pw: PageWords, indices: number[]): Run[] {
 }
 
 function runsToRects(pw: PageWords, runs: Run[]): Rect[] {
-  return runs.map((l) => {
-    const padX = l.h * 0.12
-    const padY = l.h * 0.06
-    const x = clamp01((l.x1 - padX) / pw.width)
-    const y = clamp01((l.y1 - padY) / pw.height)
-    return { x, y, w: clamp01((l.x2 + padX) / pw.width) - x, h: clamp01((l.y2 + padY) / pw.height) - y }
+  const bands = bandsOf(pw)
+  return runs.map((r) => {
+    const band = bands.get(r.line) ?? { top: 0, bottom: r.h }
+    const padX = r.h * 0.12
+    const x = clamp01((r.x1 - padX) / pw.width)
+    const y = clamp01(band.top / pw.height)
+    return { x, y, w: clamp01((r.x2 + padX) / pw.width) - x, h: clamp01(band.bottom / pw.height) - y }
   })
 }
 

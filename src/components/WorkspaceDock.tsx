@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-na
 import Reanimated, { FadeInDown, FadeOutDown } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ColorPopup } from '@/components/ColorPopup'
-import { ColorDot, DOT, TRAY, ToolArt, type ToolId } from '@/components/MarkupTray'
+import { ColorDot, TRAY, ToolArt, type ToolId } from '@/components/MarkupTray'
 import { PressScale } from '@/components/PressScale'
 import { fonts } from '@/theme'
 import { tap } from '@/utils/haptics'
@@ -35,21 +35,19 @@ type Props = {
   onFit: () => void
 }
 
+const DOT_SIZE = 28
+const TOOL_MAX = 34
 const PEN_SWATCHES = ['#FF3B30', '#2F80ED', '#34C759', '#111111', '#FF9500', '#AF52DE']
 const MARK_SWATCHES = ['#FFCC00', '#7CF29A', '#FF9EC4', '#8FD3FF', '#FFB26B', '#D9C2FF']
 
-// The tool bar looks and behaves like the Markup tray: a colour circle and the drawn tools in a strip,
-// with the workspace actions on a slim bar underneath. The colour circle opens the colours and
-// thickness just above the tray, and the colour wheel opens in the room above that, fully in view.
-// Whether the bar is open is kept while the screen is open, so changing document does not fold it up.
 const remembered = { open: true }
 
 type Glyph = (tint: string) => ReactNode
 const mc =
-  (name: McIcon, size = 22): Glyph =>
+  (name: McIcon, size = 20): Glyph =>
   (tint) => <MaterialCommunityIcons name={name} size={size} color={tint} />
 const ft =
-  (name: FeatherIcon, size = 21): Glyph =>
+  (name: FeatherIcon, size = 19): Glyph =>
   (tint) => <Feather name={name} size={size} color={tint} />
 
 function Action({ label, glyph, active, disabled, onPress, hint }: { label: string; glyph: Glyph; active?: boolean; disabled?: boolean; onPress: () => void; hint?: string }) {
@@ -100,8 +98,8 @@ export function WorkspaceDock({ stripOpen, onStrip, selecting, onSelect, pen, on
   const span = Math.max(0.0001, sizeRange[1] - sizeRange[0])
   const previewH = 2 + ((Math.min(Math.max(size, sizeRange[0]), sizeRange[1]) - sizeRange[0]) / span) * 16
   const popW = Math.min(screenW - 24, 420)
-  const toolW = Math.max(30, Math.min(54, Math.floor((screenW - 12 - 10 - DOT - 6 - 24) / 3)))
-  const stripH = Math.round(toolW * 1.5)
+  const toolW = Math.max(26, Math.min(TOOL_MAX, Math.floor((screenW - 12 - 10 - DOT_SIZE - 6 - 24) / 3)))
+  const stripH = Math.round(toolW * 1.25)
   const above = trayH + 8
 
   if (!open) {
@@ -115,7 +113,7 @@ export function WorkspaceDock({ stripOpen, onStrip, selecting, onSelect, pen, on
         accessibilityRole="button"
         accessibilityLabel="Show the tool bar"
       >
-        <Feather name="edit-3" size={20} color="#FFFFFF" />
+        <Feather name="edit-3" size={18} color="#FFFFFF" />
         <View style={[styles.fabDot, { backgroundColor: color }]} />
       </PressScale>
     )
@@ -192,7 +190,8 @@ export function WorkspaceDock({ stripOpen, onStrip, selecting, onSelect, pen, on
         <View style={[styles.strip, { height: stripH }]}>
           <ColorDot
             color={eraser ? '#3A4254' : color}
-            top={Math.round((stripH - DOT) / 2)}
+            size={DOT_SIZE}
+            top={Math.round((stripH - DOT_SIZE) / 2)}
             onPress={() => {
               tap()
               setWheel(false)
@@ -212,7 +211,7 @@ export function WorkspaceDock({ stripOpen, onStrip, selecting, onSelect, pen, on
                   accessibilityRole="button"
                   accessibilityLabel={t.label}
                   accessibilityState={{ selected: on }}
-                  style={{ width: toolW, marginTop: on ? 0 : Math.round(toolW * 0.2) }}
+                  style={{ width: toolW, marginTop: on ? 0 : Math.round(toolW * 0.24) }}
                 >
                   <ToolArt tool={t.tool} color={color} w={toolW} />
                 </PressScale>
@@ -236,17 +235,17 @@ export function WorkspaceDock({ stripOpen, onStrip, selecting, onSelect, pen, on
 }
 
 const styles = StyleSheet.create({
-  tray: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: TRAY.bg, borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingTop: 8, borderTopWidth: 1, borderColor: TRAY.line, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: -4 }, elevation: 14 },
+  tray: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: TRAY.bg, borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingTop: 6, borderTopWidth: 1, borderColor: TRAY.line, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: -4 }, elevation: 14 },
   strip: { flexDirection: 'row', alignItems: 'flex-start', overflow: 'hidden', paddingLeft: 12, paddingRight: 10 },
   tools: { flex: 1, flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-evenly' },
-  bar: { height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', paddingHorizontal: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: TRAY.line },
-  action: { width: 44, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  bar: { height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', paddingHorizontal: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: TRAY.line },
+  action: { width: 40, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   actionOn: { backgroundColor: 'rgba(94,155,245,0.18)' },
   popWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   pop: { padding: 12, gap: 12, borderRadius: 16, backgroundColor: 'rgba(38,38,41,0.98)', borderWidth: 1, borderColor: TRAY.line },
   hint: { fontFamily: fonts.sansMedium, fontSize: 13, lineHeight: 18, color: 'rgba(255,255,255,0.7)' },
   swatches: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 10 },
-  swatch: { width: 30, height: 30, borderRadius: 15, borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)' },
+  swatch: { width: 28, height: 28, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)' },
   swatchOn: { borderWidth: 3, borderColor: TRAY.blue },
   more: { backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
   sizeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -254,5 +253,5 @@ const styles = StyleSheet.create({
   preview: { width: 44, height: 20, justifyContent: 'center' },
   previewLine: { width: '100%', borderRadius: 10 },
   fabDot: { position: 'absolute', right: 9, bottom: 9, width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: TRAY.bg },
-  fab: { position: 'absolute', right: 12, bottom: 14, width: 52, height: 52, borderRadius: 26, backgroundColor: TRAY.bg, borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center', elevation: 10, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
+  fab: { position: 'absolute', right: 12, bottom: 14, width: 44, height: 44, borderRadius: 22, backgroundColor: TRAY.bg, borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center', elevation: 10, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
 })

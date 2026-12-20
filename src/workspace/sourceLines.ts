@@ -2,7 +2,7 @@ import { kvGet, kvSet } from '@/db'
 import type { Rect } from './types'
 
 const cache = new Map<string, Rect[] | null>()
-const key = (id: string) => `ws_lines_${id}`
+const key = (id: string) => `ws_lines2_${id}`
 
 function valid(v: unknown): v is Rect[] {
   return Array.isArray(v) && v.length > 0 && v.length <= 400 && v.every((r) => r && ['x', 'y', 'w', 'h'].every((k) => typeof (r as Record<string, unknown>)[k] === 'number' && Number.isFinite((r as Record<string, number>)[k])))
