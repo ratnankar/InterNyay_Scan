@@ -19,7 +19,7 @@ import {
 } from '@shopify/react-native-skia'
 import { File } from 'expo-file-system'
 import * as ImageManipulator from 'expo-image-manipulator'
-import { detectDocument, rgbaToGray, rgbaToRgb } from './autoCrop'
+import { detectDocument, refineOn, rgbaToGray, rgbaToRgb } from './autoCrop'
 import { flatToQuad } from './frames'
 import { loadDocModel } from './mlDetect'
 import { MIN_PAGE_SCORE, detectNative } from './nativeDetect'
@@ -529,7 +529,8 @@ function dropTemp(uri: string) {
   }
 }
 
-async function quadFromImage(image: SkImage, edge: number): Promise<Quad | null> {
+// The picture drawn at `edge` pixels wide, as grey values (and the colour it came from).
+function readSmall(image: SkImage, edge: number, blur: number): { rgba: ArrayLike<number>; gray: Uint8Array; sw: number; sh: number } | null {
   const sw = Math.min(edge, image.width())
   const sh = Math.max(1, Math.round((image.height() / image.width()) * sw))
   const surface = makeSurface(sw, sh)
@@ -538,7 +539,7 @@ async function quadFromImage(image: SkImage, edge: number): Promise<Quad | null>
   const matrix = Skia.Matrix()
   matrix.scale(sw / image.width(), sh / image.height())
   paint.setShader(image.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Linear, MipmapMode.Linear, matrix))
-  paint.setImageFilter(Skia.ImageFilter.MakeBlur(1, 1, TileMode.Clamp, null))
+  if (blur > 0) paint.setImageFilter(Skia.ImageFilter.MakeBlur(blur, blur, TileMode.Clamp, null))
   canvas.drawRect(Skia.XYWHRect(0, 0, sw, sh), paint)
   const small = snapshot(surface)
   const pixels = small.readPixels(0, 0, {
@@ -549,24 +550,55 @@ async function quadFromImage(image: SkImage, edge: number): Promise<Quad | null>
   })
   if (!pixels) return null
   const rgba = pixels as ArrayLike<number>
-  const gray = rgbaToGray(rgba, sw, sh)
+  return { rgba, gray: rgbaToGray(rgba, sw, sh), sw, sh }
+}
+
+// The corners found on the small picture are only as exact as that picture (one pixel there is several on the
+// photo), so each side is snapped to the real edge on a much larger copy.
+const REFINE_EDGE = 1100
+
+function snapToPhoto(image: SkImage, quad: Quad): Quad {
+  try {
+    if (image.width() < 500) return quad
+    const big = readSmall(image, REFINE_EDGE, 0.6)
+    if (!big) return quad
+    const up = scaleQuad(quad, big.sw / image.width(), big.sh / image.height())
+    const snapped = refineOn(up, big.gray, big.sw, big.sh)
+    return scaleQuad(snapped, image.width() / big.sw, image.height() / big.sh)
+  } catch {
+    return quad
+  }
+}
+
+async function quadFromImage(image: SkImage, edge: number): Promise<Quad | null> {
+  const first = readSmall(image, edge, 1)
+  if (!first) return null
+  const { rgba, gray, sw, sh } = first
+  let found: { quad: Quad; score: number } | null = null
   // The page-finding model, when one is set up, is asked first and trusted when it finds a page.
   const model = await loadDocModel()
   if (model) {
     try {
       const look = await model.look(gray, sw, sh, rgbaToRgb(rgba, sw, sh))
-      if (look.quad) return scaleQuad(flatToQuad(look.quad), image.width(), image.height())
+      if (look.quad) {
+        const q = scaleQuad(flatToQuad(look.quad), sw, sh)
+        found = { quad: q, score: look.score }
+      }
     } catch {
       // Fall through to the OpenCV and JavaScript searches.
     }
   }
-  let found = detectNative(gray, sw, sh)
-  if (!found || found.score < NATIVE_SURE) {
-    const fallback = detectDocument(gray, sw, sh, false, rgba)
-    if (fallback && (!found || fallback.score > found.score)) found = fallback
+  if (!found) {
+    let best = detectNative(gray, sw, sh)
+    if (!best || best.score < NATIVE_SURE) {
+      const fallback = detectDocument(gray, sw, sh, false, rgba)
+      if (fallback && (!best || fallback.score > best.score)) best = fallback
+    }
+    if (!best || best.score < MIN_PAGE_SCORE) return null
+    found = best
   }
-  if (!found || found.score < MIN_PAGE_SCORE) return null
-  return scaleQuad(found.quad, image.width() / sw, image.height() / sh)
+  const onPhoto = scaleQuad(found.quad, image.width() / sw, image.height() / sh)
+  return snapToPhoto(image, onPhoto)
 }
 
 // Finds the page edges. With the page's size given, a photo that is not already open in memory is
@@ -574,7 +606,7 @@ async function quadFromImage(image: SkImage, edge: number): Promise<Quad | null>
 export async function detectQuad(uri: string, size?: { width: number; height: number }): Promise<Quad | null> {
   await nextTurn()
   if (!size || cache.has(uri)) return await quadFromImage(await loadImage(uri), DETECT_EDGE)
-  const shrunk = await ImageManipulator.manipulateAsync(uri, [{ resize: { width: DETECT_EDGE + 60 } }], { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG })
+  const shrunk = await ImageManipulator.manipulateAsync(uri, [{ resize: { width: REFINE_EDGE } }], { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG })
   try {
     const image = await loadImage(shrunk.uri, false)
     const found = await quadFromImage(image, DETECT_EDGE)

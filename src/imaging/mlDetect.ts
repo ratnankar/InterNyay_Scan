@@ -13,7 +13,7 @@ import type { Tensor, TfliteModel } from 'react-native-fast-tflite'
 // on one particular model: sizes, layouts and types are read from the model's tensors.
 
 // A blob must cover this share of the picture, and not be the whole picture, to be a page.
-const MIN_SHARE = 0.09
+const MIN_SHARE = 0.05
 const MAX_SHARE = 0.985
 // The snapped corners may move this far (as a share of the frame width) from the model's corners; further is a mistake.
 const SNAP_LIMIT = 0.04

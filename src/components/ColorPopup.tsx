@@ -32,9 +32,10 @@ type Props = {
   onPick: (hex: string) => void
   onClose?: () => void
   title?: string
+  maxH?: number // tallest the whole popup may be, so it never runs off the screen
 }
 
-export function ColorPopup({ value, onPick, onClose, title = 'Colour' }: Props) {
+export function ColorPopup({ value, onPick, onClose, title = 'Colour', maxH }: Props) {
   const { width: screenW, height: screenH } = useWindowDimensions()
   const [own, setOwn] = useState<string[]>([])
   const [making, setMaking] = useState(false)
@@ -46,7 +47,8 @@ export function ColorPopup({ value, onPick, onClose, title = 'Colour' }: Props) 
   const made = hsvToHex(h, s, v)
   const current = value.toUpperCase()
   const panelW = Math.min(328, screenW - 24)
-  const wheelSize = Math.min(224, panelW - 48)
+  const bodyMax = Math.max(150, (maxH ?? screenH * 0.8) - 64)
+  const wheelSize = Math.max(120, Math.min(210, panelW - 48, bodyMax - 230))
 
   useEffect(() => {
     let alive = true
@@ -130,7 +132,7 @@ export function ColorPopup({ value, onPick, onClose, title = 'Colour' }: Props) 
           </PressScale>
         ) : null}
       </View>
-      <ScrollView style={{ maxHeight: Math.max(220, screenH * 0.62) }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <ScrollView style={{ maxHeight: bodyMax }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {making ? null : (
           <>
             <Text style={styles.label}>Ready colours</Text>

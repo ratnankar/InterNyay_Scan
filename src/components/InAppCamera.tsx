@@ -11,7 +11,7 @@ import { Camera as VisionCamera, CommonResolutions, useCameraDevice, useCameraPe
 import { scheduleOnRN } from 'react-native-worklets'
 import { Button } from '@/components/ui'
 import { MAX_PAGES } from '@/constants'
-import { type Quad, shareUnderBox } from '@/imaging/geometry'
+import type { Quad } from '@/imaging/geometry'
 import { type LumaLook, colorFor, fineFactor, fineLuma, flatToQuad, lookAtLuma, nativeLuma, readChroma } from '@/imaging/frames'
 import { quadToView } from '@/imaging/live'
 import { createLiveTracker } from '@/imaging/liveTracker'
@@ -35,8 +35,6 @@ const STEADY_GAP = 260
 const BOX_STROKE = 2.5
 const HANDLE_RADIUS = 9.5
 const HANDLE_BORDER = 3
-const CARD_RATIO = 85.6 / 53.98
-const GUIDE_WIDTH = 0.9
 const TOP_BAR = 52
 const CONTROLS_MIN = 214
 const ASSIST_FRAMES = 3
@@ -51,7 +49,7 @@ const MODES: { id: Mode; label: string }[] = [
 const HINTS: Record<Mode, string> = {
   auto: 'Looking for the page edges…',
   manual: 'You will set the corners after you capture',
-  id: '',
+  id: 'Looking for the card edges…',
 }
 
 export function InAppCamera() {
@@ -92,23 +90,14 @@ export function InAppCamera() {
 
   const previewHeight = Math.min(Math.round((width * 4) / 3), height - insets.top - insets.bottom - TOP_BAR - CONTROLS_MIN)
 
-  const guide = useMemo(() => {
-    const w = width * GUIDE_WIDTH
-    const h = w / CARD_RATIO
-    return { x: (width - w) / 2, y: (previewHeight - h) / 2, w, h }
-  }, [width, previewHeight])
-
-  const guidePath = `M ${guide.x} ${guide.y} h ${guide.w} v ${guide.h} h ${-guide.w} Z`
-
   const dynamic = useMemo(
     () =>
       StyleSheet.create({
         top: { paddingTop: insets.top },
         preview: { width, height: previewHeight },
-        guideLabel: { top: Math.max(space.sm, guide.y - 40) },
         controls: { paddingBottom: Math.max(insets.bottom, space.md) },
       }),
-    [insets.top, insets.bottom, width, previewHeight, guide],
+    [insets.top, insets.bottom, width, previewHeight],
   )
 
   // Auto mode: small stills of the view are searched for the page again and again. It is drawn
@@ -279,7 +268,7 @@ export function InAppCamera() {
   }, [mlReady])
 
   useEffect(() => {
-    const on = mode === 'auto' && ready && hasPermission && active && !busy
+    const on = (mode === 'auto' || mode === 'id') && ready && hasPermission && active && !busy
     detecting.value = on
     if (!on) {
       searching.value = true
@@ -289,7 +278,7 @@ export function InAppCamera() {
       lastLook.current = 0
       seen.current = null
     }
-    if (mode !== 'auto' || !hasPermission) {
+    if (mode === 'manual' || !hasPermission) {
       aim(null, false)
       setFound(false)
       setSteady(false)
@@ -367,20 +356,19 @@ export function InAppCamera() {
       const sideways = photo.orientation === 'left' || photo.orientation === 'right'
       const photoW = sideways ? photo.height : photo.width
       const photoH = sideways ? photo.width : photo.height
-      const crop = mode === 'id' ? shareUnderBox(photoW, photoH, width, previewHeight, guide) : null
       // Only an outline from the last moment, on a picture of the same shape as the photo, is trusted.
       const live = seen.current
-      const hint = mode === 'auto' && live && Date.now() - live.at < SEEN_MS && Math.abs(live.ratio / (photoW / photoH) - 1) < 0.03 ? live.quad : null
-      const page = await pageFromPhoto(`file://${photo.filePath}`, useDraft.getState().sessionId, crop, mode === 'auto', hint)
+      const hint = mode !== 'manual' && live && Date.now() - live.at < SEEN_MS && Math.abs(live.ratio / (photoW / photoH) - 1) < 0.03 ? live.quad : null
+      const page = await pageFromPhoto(`file://${photo.filePath}`, useDraft.getState().sessionId, null, mode !== 'manual', hint)
       if (retake) {
         useDraft.getState().replacePage(retake, page)
-        if (mode === 'manual') router.replace({ pathname: '/crop', params: { id: page.id, manual: '1' } })
+        if (mode === 'manual' || (mode === 'id' && !page.quad)) router.replace({ pathname: '/crop', params: { id: page.id, manual: '1' } })
         else router.back()
         success()
         return
       }
       register([page])
-      if (mode === 'manual') router.push({ pathname: '/crop', params: { id: page.id, manual: '1' } })
+      if (mode === 'manual' || (mode === 'id' && !page.quad)) router.push({ pathname: '/crop', params: { id: page.id, manual: '1' } })
       success()
     } catch (e) {
       warn()
@@ -476,29 +464,7 @@ export function InAppCamera() {
             onStopped={() => setReady(false)}
           />
         ) : null}
-        {mode === 'id' ? (
-          <>
-            <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-              <Path path={guidePath} color={BOX_FILL} style="fill" />
-              <Path path={guidePath} color={colors.bar} style="stroke" strokeWidth={BOX_STROKE} />
-              {[
-                [guide.x, guide.y],
-                [guide.x + guide.w, guide.y],
-                [guide.x + guide.w, guide.y + guide.h],
-                [guide.x, guide.y + guide.h],
-              ].map(([x, y], i) => (
-                <Group key={i}>
-                  <Circle cx={x} cy={y} r={HANDLE_RADIUS} color={WHITE} />
-                  <Circle cx={x} cy={y} r={HANDLE_RADIUS} color={colors.bar} style="stroke" strokeWidth={HANDLE_BORDER} />
-                </Group>
-              ))}
-            </Canvas>
-            <View style={[styles.guideLabel, dynamic.guideLabel]}>
-              <Text style={styles.guideText}>ID card</Text>
-            </View>
-          </>
-        ) : null}
-        {mode === 'auto' ? (
+        {mode !== 'manual' ? (
           <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
             <Group opacity={fade}>
               <Path path={outline} color={BOX_FILL} style="fill" />
@@ -512,11 +478,11 @@ export function InAppCamera() {
             </Group>
           </Canvas>
         ) : null}
-        {mode !== 'id' ? (
-          <View style={styles.hint}>
-            <Text style={styles.guideText}>{mode === 'auto' ? (found ? (steady ? 'Page found. Tap to capture' : 'Hold steady…') : HINTS.auto) : HINTS[mode]}</Text>
-          </View>
-        ) : null}
+        <View style={styles.hint}>
+          <Text style={styles.guideText}>
+            {mode === 'manual' ? HINTS.manual : found ? (steady ? (mode === 'id' ? 'Card found. Tap to capture' : 'Page found. Tap to capture') : 'Hold steady…') : HINTS[mode]}
+          </Text>
+        </View>
         {busy ? (
           <View style={styles.busy}>
             <ActivityIndicator color={WHITE} size="large" />
@@ -584,7 +550,6 @@ const styles = StyleSheet.create({
   iconBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: SHADE },
   iconBtnOn: { backgroundColor: GOLD },
   preview: { overflow: 'hidden', backgroundColor: '#000000' },
-  guideLabel: { position: 'absolute', pointerEvents: 'none', left: 0, right: 0, alignItems: 'center' },
   guideText: { fontFamily: fonts.sansSemi, fontSize: 14, color: WHITE, backgroundColor: 'rgba(0,0,0,0.55)', paddingHorizontal: space.md, paddingVertical: space.xs + 2, borderRadius: radius.pill, overflow: 'hidden' },
   hint: { position: 'absolute', pointerEvents: 'none', left: 0, right: 0, bottom: space.md, alignItems: 'center' },
   busy: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.35)' },

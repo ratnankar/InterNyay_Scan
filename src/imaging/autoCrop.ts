@@ -470,7 +470,7 @@ function candidateQuad(map: Uint8Array, width: number, height: number, mask: Uin
 
   const area = polygonArea(quad)
   const frame = width * height
-  if (area < frame * 0.09 || area > frame * 0.985) return { status: 'skip' }
+  if (area < frame * 0.05 || area > frame * 0.985) return { status: 'skip' }
   const fit = Math.min(1, filled.size / area)
   if (fit < 0.8) return { status: 'retry' }
 
@@ -816,7 +816,7 @@ function bestQuadFromLines(grad: Gradient, width: number, height: number, sign: 
           const quad = orderQuad(corners)
           if (!validQuad(quad)) continue
           const area = polygonArea(quad)
-          if (area < frame * 0.09 || area > frame * 0.985) continue
+          if (area < frame * 0.05 || area > frame * 0.985) continue
           // Line c runs between corner c-1 and corner c.
           let product = 1
           for (let c = 0; c < 4; c++) product *= Math.max(0.05, stretchSupport(set[c], corners[(c + 3) % 4], corners[c]))
@@ -916,7 +916,7 @@ export function judgeQuad(gray: Uint8Array, width: number, height: number, quad:
   if (!validQuad(quad)) return null
   const area = polygonArea(quad)
   const frame = width * height
-  if (area < frame * 0.09 || area > frame * 0.985) return null
+  if (area < frame * 0.05 || area > frame * 0.985) return null
   const sides = supportOf(gray, width, height, quad)
   if (sides.min < 0.3) return null
   const score = pageRank(gray, width, height, { quad, score: sides.mean, map: gray }) + 0.15 * sides.mean

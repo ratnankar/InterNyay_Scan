@@ -111,7 +111,7 @@ function GridButton({ label, accent, glyph, active, disabled, onPress, onLongPre
 }
 
 export function WorkspaceDock({ stripOpen, onStrip, selecting, onSelect, pen, onPen, color, onColor, size, sizeRange, onSize, onNote, onHeading, canUndo, canRedo, onUndo, onRedo, onFit, onZoom }: Props) {
-  const { width: screenW } = useWindowDimensions()
+  const { width: screenW, height: screenH } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const lift = Math.max(10, insets.bottom + 6)
   const [open, setOpenState] = useState(remembered.open)
@@ -161,7 +161,7 @@ export function WorkspaceDock({ stripOpen, onStrip, selecting, onSelect, pen, on
       {wheel || expanded ? <Pressable style={StyleSheet.absoluteFill} onPress={() => (wheel ? setWheel(false) : setExpanded(false))} accessibilityLabel="Close" /> : null}
       {wheel ? (
         <View style={[styles.wheelWrap, { bottom: stackH + lift + 4 }]} pointerEvents="box-none">
-          <ColorPopup value={color} onPick={onColor} onClose={() => setWheel(false)} title={highlighter ? 'Highlighter colour' : 'Pen colour'} />
+          <ColorPopup maxH={Math.max(200, screenH - (stackH + lift + 4) - insets.top - 16)} value={color} onPick={onColor} onClose={() => setWheel(false)} title={highlighter ? 'Highlighter colour' : 'Pen colour'} />
         </View>
       ) : null}
 
@@ -253,7 +253,6 @@ export function WorkspaceDock({ stripOpen, onStrip, selecting, onSelect, pen, on
                 <GridButton label="Fit" accent="#8FD3FF" glyph={ft('maximize')} onPress={() => { tap(); setExpanded(false); onFit() }} />
                 <GridButton label="Zoom out" accent="#8FD3FF" glyph={ft('zoom-out')} onPress={() => onZoom(1 / 1.25)} />
                 <GridButton label="Zoom in" accent="#8FD3FF" glyph={ft('zoom-in')} onPress={() => onZoom(1.25)} />
-                {onStrip ? <GridButton label="Files" accent="#7FB4FF" glyph={ft('sidebar')} active={stripOpen} onPress={() => { tap(); onStrip() }} /> : null}
               </View>
             </View>
           </Reanimated.View>
@@ -261,6 +260,8 @@ export function WorkspaceDock({ stripOpen, onStrip, selecting, onSelect, pen, on
 
         <View style={styles.bar}>
           <View style={styles.row}>
+            {onStrip ? <BarButton label="Files" accent="#7FB4FF" glyph={ft('sidebar')} active={stripOpen} onPress={() => { tap(); setWheel(false); onStrip() }} hint="Show or hide the documents on the left" /> : null}
+            {onStrip && !narrow ? <View style={styles.divider} /> : null}
             {onSelect ? <BarButton label="Select" accent="#4DA3FF" glyph={mc('cursor-text')} active={selecting} onPress={() => { setWheel(false); onSelect() }} hint="Drag over text or a picture in the document to collect it" /> : null}
             {narrow ? null : <View style={styles.divider} />}
             <BarButton label="Pen" accent="#9FA8FF" glyph={mc('pen')} active={pen === 'pen'} stripe={pen === 'pen' ? color : undefined} onPress={() => pick('pen')} />

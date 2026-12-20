@@ -61,6 +61,7 @@ const NO_RECTS: Rect[] = []
 type WordState = PageWords | 'reading' | 'failed' | undefined
 type MarkInfo = { id: string; page: number; rect: Rect }
 const LINK_BAR = '#14B8A6' // teal, so it is never confused with the blue connector line
+const RAIL = 14 // width of the overview rail beside the pages
 const TICKS = ['#FFC400', '#2F80ED', '#34C759', '#FF6B6B'] as const
 
 type PageProps = {
@@ -163,9 +164,10 @@ export default function PdfViewer() {
   const thumbStyle = useAnimatedStyle(() => {
     const h = viewHSV.get()
     const tall = totalSV.get() * camS.get()
-    if (h <= 0 || tall <= h + 1) return { opacity: 0, height: 0 }
-    const th = Math.max(34, (h * h) / tall)
-    const at = Math.min(h - th, Math.max(0, (-camY.get() / (tall - h)) * (h - th)))
+    if (h <= 0 || tall <= 0) return { opacity: 0, height: 0 }
+    // Same scale as the ticks, so the pill always sits over the part of the rail you are looking at.
+    const th = Math.min(h, Math.max(28, (h * h) / tall))
+    const at = Math.min(h - th, Math.max(0, (-camY.get() / tall) * h))
     return { opacity: 1, height: th, transform: [{ translateY: at }] }
   })
   const box = useRef<ViewInstance>(null)
@@ -316,7 +318,7 @@ export default function PdfViewer() {
     const next = {
       s,
       x: Math.min(0, Math.max(w - w * s, x)),
-      y: tall <= h ? (h - tall) / 2 : Math.min(0, Math.max(h - tall, y)),
+      y: tall <= h ? 0 : Math.min(0, Math.max(h - tall, y)),
     }
     cam.current = next
     totalSV.set(total.current)
@@ -627,7 +629,7 @@ export default function PdfViewer() {
   }
 
   const [paneW, setPaneW] = useState(0)
-  const gutter = wsOn ? space.sm : space.lg
+  const gutter = wsOn ? RAIL + space.xs : space.lg
   const pageWidth = Math.max(80, (wsOn && paneW > 0 ? paneW : width) - gutter * 2)
   const markList = useWorkspaces((st) => (wsOn && wsId ? JSON.stringify(allSourceMarks(st.entries, wsId, docId ?? null, name ?? null)) : ''))
   useEffect(() => {
@@ -1215,6 +1217,7 @@ export default function PdfViewer() {
               />
             ))}
           </Reanimated.View>
+          {wsOn ? <View pointerEvents="none" style={styles.rail} /> : null}
           {wsOn ? <Reanimated.View pointerEvents="none" style={[styles.thumb, thumbStyle]} /> : null}
           {wsOn && total.current > 0
             ? Object.entries(markPages).flatMap(([page, list]) =>
@@ -1311,10 +1314,10 @@ export default function PdfViewer() {
       <View ref={rowRef} style={styles.wsRow}>
         {stripOpen ? (
           <View style={styles.strip}>
-            <PressScale onPress={() => setPhotoMenu(true)} style={styles.stripAdd} accessibilityRole="button" accessibilityLabel="Add a photo to the workspace">
+            <PressScale onPress={() => setPhotoMenu(true)} style={styles.stripAdd} accessibilityRole="button" accessibilityLabel="Add a document to the workspace">
               {collecting ? <ActivityIndicator color={WS_BLUE} /> : <Feather name="plus" size={26} color={WS_BLUE} />}
             </PressScale>
-            <Text style={styles.stripAddText}>Add Photo</Text>
+            <Text style={styles.stripAddText}>Add Document</Text>
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.stripList}>
               {strip.map((d) => (
                 <PressScale key={d.id} onPress={() => askOpenDoc(d)} style={styles.stripItem} accessibilityRole="button" accessibilityLabel={`Open ${d.name}`} accessibilityState={{ selected: d.id === docId }}>
@@ -1362,12 +1365,12 @@ export default function PdfViewer() {
         {connector ? (
           <Reanimated.View style={[StyleSheet.absoluteFill, connectorStyle]} pointerEvents="none">
             <Canvas style={StyleSheet.absoluteFill}>
-              <Path path={connectorPath(connector.a, connector.b)} color="#2F80ED" style="stroke" strokeWidth={9} strokeCap="round" opacity={0.2} />
-              <Path path={connectorPath(connector.a, connector.b)} color="#2F80ED" style="stroke" strokeWidth={3.5} strokeCap="round" opacity={0.95} />
-              <Circle cx={connector.a.x} cy={connector.a.y} r={12} color="#FFFFFF" />
-              <Circle cx={connector.a.x} cy={connector.a.y} r={9} color="#2F80ED" />
-              <Circle cx={connector.b.x} cy={connector.b.y} r={6} color="#FFFFFF" />
-              <Circle cx={connector.b.x} cy={connector.b.y} r={4} color="#2F80ED" />
+              <Path path={connectorPath(connector.a, connector.b)} color="#2F80ED" style="stroke" strokeWidth={5} strokeCap="round" opacity={0.18} />
+              <Path path={connectorPath(connector.a, connector.b)} color="#2F80ED" style="stroke" strokeWidth={1.8} strokeCap="round" opacity={0.95} />
+              <Circle cx={connector.a.x} cy={connector.a.y} r={8} color="#FFFFFF" />
+              <Circle cx={connector.a.x} cy={connector.a.y} r={5.5} color="#2F80ED" />
+              <Circle cx={connector.b.x} cy={connector.b.y} r={4.5} color="#FFFFFF" />
+              <Circle cx={connector.b.x} cy={connector.b.y} r={3} color="#2F80ED" />
             </Canvas>
           </Reanimated.View>
         ) : null}
@@ -1430,8 +1433,9 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   linkBar: { position: 'absolute', width: 2.5, borderRadius: 2, backgroundColor: LINK_BAR },
   selMark: { position: 'absolute', backgroundColor: 'rgba(120,128,142,0.5)', borderRadius: 2, mixBlendMode: 'multiply' },
   flash: { position: 'absolute', backgroundColor: 'rgba(255,150,20,0.5)', borderRadius: 4, shadowColor: '#FF9614', shadowOpacity: 0.9, shadowRadius: 6, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
-  thumb: { position: 'absolute', right: 1, top: 0, width: 3, borderRadius: 2, backgroundColor: 'rgba(91,107,133,0.75)', opacity: 0 },
-  tick: { position: 'absolute', left: 0, width: 6, height: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2 },
+  rail: { position: 'absolute', left: 0, top: 0, bottom: 0, width: RAIL, backgroundColor: 'rgba(214,224,240,0.55)' },
+  thumb: { position: 'absolute', left: 3, top: 0, width: 8, borderRadius: 4, backgroundColor: 'rgba(51,72,102,0.88)', opacity: 0 },
+  tick: { position: 'absolute', left: 3, width: 8, height: 3, borderRadius: 2 },
   selectRect: { position: 'absolute', borderWidth: 2, borderColor: colors.bar, backgroundColor: 'rgba(22,56,111,0.18)', opacity: 0 },
   banner: { position: 'absolute', left: space.lg, right: space.lg, top: 46, minHeight: 40, borderRadius: 20, backgroundColor: colors.bar, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm },
   bannerText: { fontFamily: fonts.sansSemi, fontSize: 14, color: colors.white, textAlign: 'center' },
@@ -1451,7 +1455,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   wsRow: { flex: 1, flexDirection: 'row', backgroundColor: '#DCE7F6' },
   strip: { width: 62, alignItems: 'center', paddingTop: space.sm, backgroundColor: '#F2F5FA', borderRightWidth: 1, borderRightColor: colors.line },
   stripAdd: { width: 40, height: 40, borderRadius: 8, borderWidth: 1.5, borderColor: WS_BLUE, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' },
-  stripAddText: { fontFamily: fonts.sansMedium, fontSize: 10, color: '#3B4756', marginTop: 2, marginBottom: space.sm },
+  stripAddText: { fontFamily: fonts.sansMedium, fontSize: 9, color: '#3B4756', marginTop: 2, marginBottom: space.sm },
   stripList: { paddingBottom: space.md, gap: space.sm, alignItems: 'center' },
   stripItem: { width: 62, alignItems: 'center', gap: 2 },
   stripPage: { width: 44, height: 56, borderRadius: 4, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#C3D0E3', alignItems: 'center', justifyContent: 'center' },

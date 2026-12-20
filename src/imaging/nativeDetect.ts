@@ -14,7 +14,7 @@ type Owned = { release(): void }
 export const MIN_PAGE_SCORE = 0.6
 
 // A contour has to cover this share of the picture to be a page.
-const MIN_FRAME_SHARE = 0.09
+const MIN_FRAME_SHARE = 0.05
 // Only the biggest contours of each cut are tried.
 const CONTOURS_PER_CUT = 6
 // Tolerances, as a share of the outline length, tried when reducing a contour to four corners.

@@ -709,19 +709,19 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
             <StrokeEl key={i.id} px={i.px} size={i.size} color={i.color} opacity={i.hl ? HIGHLIGHT_OPACITY : 1} blend={i.hl ? 'multiply' : undefined} />
           ))}
           {lines.map((l) => (
-            <Path key={l.id} path={l.d} color={l.color} style="stroke" strokeWidth={2.2} strokeCap="round" />
+            <Path key={l.id} path={l.d} color={l.color} style="stroke" strokeWidth={1.4} strokeCap="round" />
           ))}
           {lines.map((l) => (
-            <Circle key={`a${l.id}`} cx={l.a.x} cy={l.a.y} r={5} color="#FFFFFF" />
+            <Circle key={`a${l.id}`} cx={l.a.x} cy={l.a.y} r={4} color="#FFFFFF" />
           ))}
           {lines.map((l) => (
-            <Circle key={`b${l.id}`} cx={l.b.x} cy={l.b.y} r={5} color="#FFFFFF" />
+            <Circle key={`b${l.id}`} cx={l.b.x} cy={l.b.y} r={4} color="#FFFFFF" />
           ))}
           {lines.map((l) => (
-            <Circle key={`ra${l.id}`} cx={l.a.x} cy={l.a.y} r={5} color={l.color} style="stroke" strokeWidth={2} />
+            <Circle key={`ra${l.id}`} cx={l.a.x} cy={l.a.y} r={3.5} color={l.color} style="stroke" strokeWidth={1.4} />
           ))}
           {lines.map((l) => (
-            <Circle key={`rb${l.id}`} cx={l.b.x} cy={l.b.y} r={5} color={l.color} style="stroke" strokeWidth={2} />
+            <Circle key={`rb${l.id}`} cx={l.b.x} cy={l.b.y} r={3.5} color={l.color} style="stroke" strokeWidth={1.4} />
           ))}
           {draw && !eraser ? <LiveInk points={liveInk} size={penSize} color={inkColor} opacity={highlight ? HIGHLIGHT_OPACITY : 1} blend={highlight ? 'multiply' : undefined} /> : null}
         </Canvas>
