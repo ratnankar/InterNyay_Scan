@@ -47,9 +47,8 @@ const MAX_ZOOM = 5
 const STEP = 1.5
 const WS_BLUE = '#2F80ED'
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
-// A page picture is decoded to ~4 bytes per pixel, so these caps keep one page near 18 MB instead of 33 MB.
-const PAGE_PX = 1800
-const PAGE_MAX_HEIGHT = 2550
+const PAGE_PX = 2400
+const PAGE_MAX_HEIGHT = 3400
 const ERASE_REACH = 14
 const ERASE_MARK = 'rgba(255,59,48,0.55)'
 
@@ -158,6 +157,8 @@ export default function PdfViewer() {
   const camY = useSharedValue(0)
   const camS = useSharedValue(1)
   const camStyle = useAnimatedStyle(() => ({ transform: [{ translateX: camX.get() }, { translateY: camY.get() }, { scale: camS.get() }] }))
+  const totalSV = useSharedValue(0)
+  const viewHSV = useSharedValue(0)
   const thumbStyle = useAnimatedStyle(() => {
     const h = viewHSV.get()
     const tall = totalSV.get() * camS.get()
@@ -203,8 +204,6 @@ export default function PdfViewer() {
   const liveRect = useSharedValue<number[]>([0, 0, 0, 0])
   const rectPage = useSharedValue(-1)
   const flashOpacity = useSharedValue(0)
-  const totalSV = useSharedValue(0)
-  const viewHSV = useSharedValue(0)
   const [flash, setFlash] = useState<{ page: number; rects: Rect[] } | null>(null)
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [collecting, setCollecting] = useState(false)
@@ -269,8 +268,6 @@ export default function PdfViewer() {
           if (!alive) return discard(page.uri)
           drawn.push(page.uri)
           setPages((cur) => [...(cur ?? []), page])
-          // Let the native side free the last page's bitmap before the next one is drawn.
-          await new Promise((r) => setTimeout(r, 40))
         }
       } catch {
         if (alive) setFailed(true)
@@ -1198,7 +1195,7 @@ export default function PdfViewer() {
                 item={item}
                 index={index}
                 count={pages.length}
-                near={Math.abs(index - hud.page) <= 1}
+                near={Math.abs(index - hud.page) <= 2}
                 top={tops.current[index].top}
                 w={pageWidth}
                 h={tops.current[index].height}
