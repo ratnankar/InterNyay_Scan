@@ -1,29 +1,33 @@
 {
-  "cli": { "version": ">= 16.0.0", "appVersionSource": "remote" },
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
+  },
   "build": {
-    "development": {
-      "developmentClient": true,
-      "distribution": "internal",
+    "base": {
       "env": {
         "EXPO_PUBLIC_API_BASE_URL": "https://api.internyay.com/api",
         "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "905072813135-pumgeb8iq9jshvgup5062c44bk9ig6sg.apps.googleusercontent.com"
       }
     },
+    "development": {
+      "extends": "base",
+      "developmentClient": true,
+      "distribution": "internal"
+    },
     "preview": {
+      "extends": "base",
       "distribution": "internal",
-      "android": { "buildType": "apk" },
-      "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://api.internyay.com/api",
-        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "905072813135-pumgeb8iq9jshvgup5062c44bk9ig6sg.apps.googleusercontent.com"
+      "android": {
+        "buildType": "apk"
       }
     },
     "production": {
-      "autoIncrement": true,
-      "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://api.internyay.com/api",
-        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "905072813135-pumgeb8iq9jshvgup5062c44bk9ig6sg.apps.googleusercontent.com"
-      }
+      "extends": "base",
+      "autoIncrement": true
     }
   },
-  "submit": { "production": {} }
+  "submit": {
+    "production": {}
+  }
 }

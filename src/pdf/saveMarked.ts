@@ -12,7 +12,7 @@ import { newId } from '@/utils/format'
 import { buildLocalPdf, previewPdf, sharePdf } from './localPdf'
 
 // The InterNyay document a marked copy comes from. The copy is filed with the same case, client and type.
-export type MarkOrigin = { docId?: string | null; caseId?: number | null; clientId?: number | null; type?: string | null }
+type MarkOrigin = { docId?: string | null; caseId?: number | null; clientId?: number | null; type?: string | null }
 
 function resolveOrigin(origin?: MarkOrigin): Pick<Doc, 'caseId' | 'clientId' | 'type'> | null {
   if (!origin) return null

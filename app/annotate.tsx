@@ -9,6 +9,8 @@ import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGesture
 import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { PressScale } from '@/components/PressScale'
+import { EMPTY_INBOX, InkLayer, settle, type Inbox } from '@/components/InkLayer'
+import { useTools, type WidthKey } from '@/store/tools'
 import { LiveMagnifier } from '@/components/LiveMagnifier'
 import { MarkupTray, TRAY, type ToolId } from '@/components/MarkupTray'
 import { SwapImage } from '@/components/SwapImage'
@@ -23,12 +25,11 @@ import {
   orientedSize,
   shapePaths,
   shortEdge,
-  simplifyPoints,
+  finishStroke,
   strokeBounds,
   strokeNear,
   strokesInLasso,
   textBounds,
-  type ShapeId,
   type Stroke,
   type StrokeKind,
   type TextBox,
@@ -46,7 +47,6 @@ type Mode = 'markup' | 'magic' | 'cleanup' | 'text'
 type Snapshot = { strokes: Stroke[]; texts: TextBox[] }
 type Rect = { x: number; y: number; w: number; h: number }
 type Action = 'free' | 'eraser' | 'lasso' | 'move' | 'shape'
-type WidthKey = 'pen' | 'pencil' | 'fountain' | 'highlight' | 'shape'
 
 const LOUPE = 132
 const LOUPE_ZOOM = 2.5
@@ -67,6 +67,7 @@ const RANGES: Record<WidthKey, [number, number]> = {
   fountain: [0.004, 0.03],
   highlight: [0.015, 0.07],
   shape: [0.002, 0.02],
+  eraser: [6, 40],
 }
 const SELECT = '#5E9BF5'
 const ERASE_MARK = 'rgba(255,59,48,0.55)'
@@ -194,6 +195,10 @@ function TextFrame({ rect, selected, onSelect, onEdit, onMove, onScale }: { rect
   )
 }
 
+// How many strokes, counted from the first, have to be drawn into the picture: all up to the last erase stroke.
+const bakedCount = (all: Stroke[]) => all.reduce((at, s, i) => (isDrawn(s) ? at : i + 1), 0)
+const inkCount = (all: Stroke[]) => all.length - bakedCount(all)
+
 export default function Annotate() {
   const { colors, dark } = useTheme()
   const styles = useStyles(makeStyles)
@@ -207,11 +212,11 @@ export default function Annotate() {
   const [history, setHistory] = useState<Snapshot[]>([])
   const [future, setFuture] = useState<Snapshot[]>([])
   const [edit, setEdit] = useState(0)
-  const [pending, setPending] = useState<{ n: number; stroke: Stroke }[]>([])
   const live = useSharedValue<number[]>([])
   const focus = useSharedValue({ x: 0, y: 0 })
   const lens = useSharedValue(0)
   const liveShape = useSharedValue<number[][]>([])
+  const inbox = useSharedValue<Inbox>(EMPTY_INBOX)
   const lassoPx = useSharedValue<number[]>([])
   const lassoPath = useDerivedValue(() => smoothPath(lassoPx.get()))
   const [erasing, setErasing] = useState<number[]>([])
@@ -219,16 +224,12 @@ export default function Annotate() {
   const [shift, setShift] = useState<{ x: number; y: number } | null>(null)
   const [touch, setTouch] = useState<{ x: number; y: number } | null>(null)
   const [box, setBox] = useState({ w: 0, h: 0 })
-  const [shownRev, setShownRev] = useState(-1)
   const [view, setView] = useState<View2D>({ z: 1, x: 0, y: 0 })
   const viewSV = useSharedValue<View2D>({ z: 1, x: 0, y: 0 })
 
   const [tool, setTool] = useState<ToolId>('pen')
-  const [shape, setShape] = useState<ShapeId>('rect')
+  const { inks, widths, shape, setInk, setWidth, setShape } = useTools()
   const [options, setOptions] = useState(false)
-  const [inkColor, setInkColor] = useState('#FF3B30')
-  const [hlColor, setHlColor] = useState('#FFCC00')
-  const [widths, setWidths] = useState<Record<WidthKey, number>>({ pen: 0.004, pencil: 0.005, fountain: 0.009, highlight: 0.035, shape: 0.004 })
   const [eraseWidth, setEraseWidth] = useState(0.045)
 
   const [selected, setSelected] = useState<string | null>(null)
@@ -243,30 +244,40 @@ export default function Annotate() {
     return { x: (box.w - w) / 2, y: (box.h - h) / 2, w, h }
   }, [box, content.width, content.height])
 
+  // Only what changes the picture itself (up to the last erase stroke, and the text boxes) is drawn into it.
+  // Pen, marker and shape strokes made after that are drawn on top, so adding one never redraws the page.
+  const split = bakedCount(strokes)
+  const bakedRef = useRef<Stroke[]>([])
+  if (bakedRef.current.length !== split || bakedRef.current.some((s, i) => s !== strokes[i])) bakedRef.current = strokes.slice(0, split)
+  const baked = bakedRef.current
+  const top = useMemo(() => strokes.slice(split), [strokes, split])
+  const topErasing = useMemo(() => erasing.filter((i) => i >= split).map((i) => i - split), [erasing, split])
+  const revRef = useRef(0)
   // The editor previews the page without a paper size so that screen positions map straight onto the content.
   const working: EditPage | undefined = useMemo(
-    () => (page ? { ...page, strokes, texts, pageSize: 'auto', photoScale: 1, photoX: 0, photoY: 0, rev: edit } : undefined),
-    [page, strokes, texts, edit],
+    () => (page ? { ...page, strokes: baked, texts, pageSize: 'auto', photoScale: 1, photoX: 0, photoY: 0, rev: ++revRef.current } : undefined),
+    [page, baked, texts],
   )
+  // The magnifier shows a picture, so it gets one with every mark in it.
+  const whole: EditPage | undefined = useMemo(() => (working ? { ...working, strokes, rev: edit } : undefined), [working, strokes, edit])
   const session = useRef(newId()).current
-  const holdInk = useRef(false)
   // Zoomed in, the picture is drawn larger so it stays sharp.
   const preview = usePreview(working, view.z > 1.6 ? 2400 : 1400, 60, `ann${page?.rev ?? 0}:${session}`)
+  const loupeView = usePreview(whole, 1400, 60, `loupe${page?.rev ?? 0}:${session}`)
 
   const drawing = mode === 'markup' && tool !== 'eraser' && tool !== 'lasso'
   const kind: StrokeKind = mode === 'magic' ? 'magic' : mode === 'cleanup' ? 'clean' : tool === 'highlight' ? 'highlight' : tool === 'pencil' ? 'pencil' : 'pen'
   const widthKey: WidthKey = tool === 'pen' || tool === 'pencil' || tool === 'fountain' || tool === 'highlight' || tool === 'shape' ? tool : 'pen'
   const brush = {
     kind,
-    color: tool === 'highlight' ? hlColor : inkColor,
+    color: inks[widthKey],
     width: mode === 'markup' ? widths[widthKey] : eraseWidth,
   }
-  const inks: Partial<Record<ToolId, string>> = { pen: inkColor, pencil: inkColor, fountain: inkColor, shape: inkColor, highlight: hlColor }
 
   const state = useRef({ strokes, texts, edit, brush, rect, mode, view, box, tool, shape, selection, content })
   state.current = { strokes, texts, edit, brush, rect, mode, view, box, tool, shape, selection, content }
 
-  const commit = (next: Snapshot, added?: Stroke[]) => {
+  const commit = (next: Snapshot) => {
     const cur = state.current
     setHistory((h) => [...h, { strokes: cur.strokes, texts: cur.texts }])
     setFuture([])
@@ -275,22 +286,9 @@ export default function Annotate() {
     const n = cur.edit + 1
     setEdit(n)
     state.current = { ...cur, strokes: next.strokes, texts: next.texts, edit: n }
-    if (added && added.length > 0) setPending((p) => [...p, ...added.map((stroke) => ({ n, stroke }))])
   }
   const commitRef = useRef(commit)
   commitRef.current = commit
-
-  useEffect(() => {
-    if (!holdInk.current) return
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        if (!holdInk.current) return
-        holdInk.current = false
-        live.set([])
-        liveShape.set([])
-      }),
-    )
-  }, [edit, live, liveShape])
 
   const cancelRef = useRef<() => void>(() => undefined)
 
@@ -362,15 +360,13 @@ export default function Annotate() {
       }
       if (erased.size !== before) setErasing([...erased])
     }
-    const reset = (keepInk = false) => {
+    const reset = () => {
       points = []
       lasso = []
       erased = new Set()
       moved = { x: 0, y: 0 }
-      if (!keepInk) {
-        live.set([])
-        liveShape.set([])
-      }
+      live.set([])
+      liveShape.set([])
       lens.set(0)
       lassoPx.set([])
       setErasing([])
@@ -380,7 +376,6 @@ export default function Annotate() {
 
     return {
       begin: (x: number, y: number) => {
-        holdInk.current = false
         live.set([])
         liveShape.set([])
         origin = { x, y }
@@ -453,25 +448,14 @@ export default function Annotate() {
       end: (canceled: boolean) => {
         const cur = state.current
         const done = { action, points, lasso, erased, moved, start, last, skip: dropped || (canceled && travelled) }
-        const keepInk = !done.skip && (done.action === 'free' || done.action === 'shape')
-        reset(keepInk)
-        if (keepInk) {
-          holdInk.current = true
-          setTimeout(() => {
-            if (!holdInk.current) return
-            holdInk.current = false
-            live.set([])
-            liveShape.set([])
-          }, 400)
-        }
-        dropped = false
-        travelled = false
+        const finish = () => {
         if (done.skip) return
         if (done.action === 'free') {
           if (done.points.length < 2) return
           const b = cur.brush
-          const stroke: Stroke = { kind: b.kind, color: b.color, width: b.width, points: simplifyPoints(done.points, 0.0015) }
-          commitRef.current({ strokes: [...cur.strokes, stroke], texts: cur.texts }, [stroke])
+          const stroke: Stroke = { kind: b.kind, color: b.color, width: b.width, points: finishStroke(done.points, b.kind, cur.content.width, cur.content.height) }
+          settle(inbox, 0, [stroke], inkCount(cur.strokes) + 1, live, liveShape)
+          commitRef.current({ strokes: [...cur.strokes, stroke], texts: cur.texts })
         } else if (done.action === 'eraser') {
           if (done.erased.size === 0) return
           commitRef.current({ strokes: cur.strokes.filter((_, i) => !done.erased.has(i)), texts: cur.texts })
@@ -481,13 +465,19 @@ export default function Annotate() {
           if (far < 8) return
           const b = cur.brush
           const added: Stroke[] = shapePaths(cur.shape, done.start, done.last, cur.content.width, cur.content.height).map((points) => ({ kind: b.kind, color: b.color, width: b.width, points }))
-          commitRef.current({ strokes: [...cur.strokes, ...added], texts: cur.texts }, added)
+          settle(inbox, 0, added, inkCount(cur.strokes) + added.length, live, liveShape)
+          commitRef.current({ strokes: [...cur.strokes, ...added], texts: cur.texts })
         } else if (done.action === 'lasso') {
           setSelection(strokesInLasso(cur.strokes, done.lasso))
         } else if (done.action === 'move') {
           if (Math.abs(done.moved.x) + Math.abs(done.moved.y) < 0.002) return
           commitRef.current({ strokes: moveStrokes(cur.strokes, cur.selection, done.moved.x, done.moved.y), texts: cur.texts })
         }
+        }
+        finish()
+        reset()
+        dropped = false
+        travelled = false
       },
     }
   }, [])
@@ -579,7 +569,6 @@ export default function Annotate() {
   if (!page || !working) return <Screen>{null}</Screen>
 
   const dirty = history.length > 0
-  const overlay = pending.filter((p) => p.n > shownRev && strokes.includes(p.stroke))
   const short = shortEdge(rect.w, rect.h)
   const zoomed: LensRect = { x: view.x + rect.x * view.z, y: view.y + rect.y * view.z, w: rect.w * view.z, h: rect.h * view.z }
   const toPx = (pts: number[]) => pts.map((v, j) => (j % 2 === 0 ? rect.x + v * rect.w : rect.y + v * rect.h))
@@ -735,18 +724,12 @@ export default function Annotate() {
       <GestureDetector gesture={stage}>
         <View style={styles.stage} onLayout={onLayout}>
           <Animated.View pointerEvents="none" style={[styles.overlay, styles.overlayOrigin, overlayStyle]}>
-            <SwapImage uri={preview.uri} tag={preview.rev} onShown={(t) => {
-                const next = t ?? -1
-                requestAnimationFrame(() => requestAnimationFrame(() => setShownRev(next)))
-              }} />
+            <SwapImage uri={preview.uri} tag={preview.rev} />
             <Canvas style={styles.overlay} pointerEvents="none">
-              {overlay.map((o, i) => {
-                const style = liveStyle(o.stroke.kind, o.stroke.color)
-                return <StrokeEl key={`p${i}`} px={toPx(o.stroke.points)} size={inkSize(o.stroke)} {...style} />
-              })}
+              <InkLayer strokes={top} area={rect} inbox={inbox} erasing={topErasing} eraseColor={ERASE_MARK} />
               <LiveInk points={live} size={Math.max(1, brush.width * short)} {...liveStyle(kind, brush.color)} />
               <LiveShapes shapes={liveShape} size={Math.max(1, brush.width * short)} {...liveStyle(kind, brush.color)} />
-              {erasing.map((i) => (strokes[i] ? <StrokeEl key={`e${i}`} px={toPx(strokes[i].points)} size={inkSize(strokes[i]) + 6} color={ERASE_MARK} opacity={1} /> : null))}
+              {erasing.map((i) => (i < split && strokes[i] ? <StrokeEl key={`e${i}`} px={toPx(strokes[i].points)} size={inkSize(strokes[i]) + 6} color={ERASE_MARK} opacity={1} /> : null))}
               {sel.map((i) => (
                 <StrokeEl key={`h${i}`} px={shown(strokes[i])} size={inkSize(strokes[i]) + 8} color={SELECT} opacity={0.35} />
               ))}
@@ -786,7 +769,7 @@ export default function Annotate() {
 
           {loupe && preview.uri ? (
             <LiveMagnifier
-              uri={preview.uri}
+              uri={loupeView.uri ?? preview.uri}
               shown={zoomed}
               focus={focus}
               visible={lens}
@@ -826,12 +809,12 @@ export default function Annotate() {
           onDone={done}
           tool={tool}
           onTool={pickTool}
-          color={tool === 'highlight' ? hlColor : inkColor}
+          color={inks[widthKey]}
           inks={inks}
-          onColor={tool === 'highlight' ? setHlColor : setInkColor}
+          onColor={(color) => setInk(widthKey, color)}
           width={widths[widthKey]}
           widthRange={RANGES[widthKey]}
-          onWidth={(v) => setWidths((w) => ({ ...w, [widthKey]: v }))}
+          onWidth={(v) => setWidth(widthKey, v)}
           shape={shape}
           onShape={setShape}
           options={options}

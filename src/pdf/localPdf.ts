@@ -33,7 +33,7 @@ export async function sharePdf(file: File, title: string): Promise<void> {
 }
 
 // The InterNyay document the file belongs to, so marking up in the viewer can file the copy beside it.
-export type DocOrigin = { id: string; name: string; caseId?: number | null; clientId?: number | null; type?: string | null }
+type DocOrigin = { id: string; name: string; caseId?: number | null; clientId?: number | null; type?: string | null }
 
 export async function previewPdf(file: File, doc?: DocOrigin): Promise<void> {
   if (Platform.OS === 'android') {

@@ -1,7 +1,7 @@
 import { orderQuad, refineOn } from './autoCrop'
 import { DOC_MODEL_CHANNELS, DOC_MODEL_DELEGATES, DOC_MODEL_INPUT_RANGE, DOC_MODEL_THRESHOLD, DOC_MODEL_TRIAL_DELEGATES, docModelSource } from './docModel'
 import type { LumaLook } from './frames'
-import type { Point, Quad } from './geometry'
+import { convexHull, type Point, type Quad } from './geometry'
 import type { Tensor, TfliteModel } from 'react-native-fast-tflite'
 
 // Page search with a TFLite model. Two kinds of model are understood, told apart by their output:
@@ -20,7 +20,7 @@ const SNAP_LIMIT = 0.04
 
 // ---- Mask to corners ------------------------------------------------------------------------------------
 
-export type MaskPage = { quad: Quad; share: number; sure: number }
+type MaskPage = { quad: Quad; share: number; sure: number }
 
 // Rows of the biggest 4-connected blob: the left-most and right-most pixel of every row.
 function biggestBlob(on: Uint8Array, w: number, h: number): { left: Int32Array; right: Int32Array; area: number } | null {
@@ -66,26 +66,6 @@ function biggestBlob(on: Uint8Array, w: number, h: number): { left: Int32Array; 
 
 function cross(o: Point, a: Point, b: Point): number {
   return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
-}
-
-// Convex hull (monotone chain), counter-clockwise in a y-up system, so clockwise on screen.
-export function convexHull(points: Point[]): Point[] {
-  const pts = [...points].sort((a, b) => a.x - b.x || a.y - b.y)
-  if (pts.length < 3) return pts
-  const lower: Point[] = []
-  for (const p of pts) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop()
-    lower.push(p)
-  }
-  const upper: Point[] = []
-  for (let i = pts.length - 1; i >= 0; i--) {
-    const p = pts[i]
-    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop()
-    upper.push(p)
-  }
-  lower.pop()
-  upper.pop()
-  return lower.concat(upper)
 }
 
 function lineMeet(a: Point, b: Point, c: Point, d: Point): Point | null {

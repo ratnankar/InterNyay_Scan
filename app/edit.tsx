@@ -13,6 +13,7 @@ import { usePreview } from '@/imaging/usePreview'
 import { exportDraftPdf } from '@/pdf/exportDraft'
 import { previewPdf, sharePdf } from '@/pdf/localPdf'
 import type { EditPage } from '@/pipeline/types'
+import { retakePage, scanMorePages } from '@/pipeline/useScanFlow'
 import { useDraft } from '@/store/draft'
 import { useSettings } from '@/store/settings'
 import { type Theme, fonts, hit, radius, space, useStyles, useTheme } from '@/theme'
@@ -125,7 +126,7 @@ export default function Edit() {
       },
     ])
 
-  const retake = () => router.push({ pathname: '/camera', params: { retake: page.id } })
+  const retake = () => void retakePage(page.id)
 
   const hasMarks = page.strokes.length > 0 || page.texts.length > 0
 
@@ -276,7 +277,7 @@ export default function Edit() {
         <PressScale
           onPress={() => {
             tap()
-            router.push({ pathname: '/camera', params: { append: '1' } })
+            void scanMorePages()
           }}
           accessibilityRole="button"
           accessibilityLabel="Keep scanning"

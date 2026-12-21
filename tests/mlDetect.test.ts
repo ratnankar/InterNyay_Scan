@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { buildInput, outputsAgree, convexHull, cornersToPage, createMlDetector, hullToQuad, isCornerHeatmap, maskToPage, readCorners, readMask } from '../src/imaging/mlDetect'
+import { buildInput, outputsAgree, cornersToPage, createMlDetector, hullToQuad, isCornerHeatmap, maskToPage, readCorners, readMask } from '../src/imaging/mlDetect'
 import { flatToQuad } from '../src/imaging/frames'
-import type { Quad } from '../src/imaging/geometry'
+import { convexHull, type Quad } from '../src/imaging/geometry'
 import { buildScenes, iou, pageQuad } from './support/scenes'
 import type { Tensor, TfliteModel } from 'react-native-fast-tflite'
 

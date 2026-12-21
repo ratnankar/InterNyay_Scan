@@ -4,14 +4,15 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, BackHandler, FlatList, ScrollView, type ScrollViewInstance, StyleSheet, Text, View, type ViewInstance, useWindowDimensions } from 'react-native'
 import { PressScale } from '@/components/PressScale'
+import { EMPTY_INBOX, InkLayer, settle, type Inbox } from '@/components/InkLayer'
 import { MarkupTray } from '@/components/MarkupTray'
 import { UndoRedo, usePen, type Pen } from '@/components/usePen'
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures } from 'react-native-gesture-handler'
 import { useSharedValue } from 'react-native-reanimated'
-import { Canvas, LiveInk, LiveShapes, StrokeEl, liveStyle } from '@/components/StrokeEl'
+import { Canvas, LiveInk, LiveShapes, liveStyle } from '@/components/StrokeEl'
 import { SwapImage } from '@/components/SwapImage'
 import { Banner, Header, Screen } from '@/components/ui'
-import { clamp01, isDrawn, orientedSize, shapePaths, shortEdge, simplifyPoints, strokeNear, type Stroke } from '@/imaging/marks'
+import { clamp01, isDrawn, orientedSize, shapePaths, shortEdge, finishStroke, strokeNear, type Stroke } from '@/imaging/marks'
 import { usePreview } from '@/imaging/usePreview'
 import { markupShots, openDocument, pickOcrFile } from '@/ocr/fileSource'
 import { saveMarkedCopy } from '@/pdf/saveMarked'
@@ -68,6 +69,7 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
 
   const live = useSharedValue<number[]>([])
   const liveShape = useSharedValue<number[][]>([])
+  const inbox = useSharedValue<Inbox>(EMPTY_INBOX)
   const [erasing, setErasing] = useState<number[]>([])
   const [touch, setTouch] = useState<{ x: number; y: number } | null>(null)
 
@@ -108,26 +110,17 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
       }
       if (erased.size !== before) setErasing([...erased])
     }
-    // After a stroke is lifted, the live ink stays up for one more frame so the committed stroke is already
-    // drawn when it goes (no blink). A new touch in that frame keeps its own ink.
-    let stamp = 0
-    const clear = (later = false) => {
+    const clear = () => {
       points = []
       erased = new Set()
-      const reset = () => {
-        live.set([])
-        liveShape.set([])
-      }
-      const mine = ++stamp
-      if (later) requestAnimationFrame(() => requestAnimationFrame(() => (stamp === mine ? reset() : undefined)))
-      else reset()
+      live.set([])
+      liveShape.set([])
       setErasing([])
       setTouch(null)
     }
 
     return {
       begin: (x: number, y: number) => {
-        stamp++
         scrolling = false
         moved = false
         points = []
@@ -169,14 +162,15 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
       end: (canceled: boolean) => {
         const cur = state.current
         const done = { action, points, erased, start, last, dropped: scrolling || (canceled && moved) }
-        clear(!done.dropped && done.action !== 'eraser')
         scrolling = false
         moved = false
+        const finish = () => {
         if (done.dropped) return
         if (done.action === 'free') {
           if (done.points.length < 2) return
           const b = cur.pen.brush
-          const stroke: Stroke = { kind: b.kind, color: b.color, width: b.width, points: simplifyPoints(done.points, 0.0015) }
+          const stroke: Stroke = { kind: b.kind, color: b.color, width: b.width, points: finishStroke(done.points, b.kind, cur.content.width, cur.content.height) }
+          settle(inbox, 0, [stroke], cur.page.strokes.length + 1, live, liveShape)
           cur.onCommit(cur.page.id, [...cur.page.strokes, stroke])
         } else if (done.action === 'eraser') {
           if (done.erased.size === 0) return
@@ -186,8 +180,12 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
           if (far < 8) return
           const b = cur.pen.brush
           const added: Stroke[] = shapePaths(cur.pen.shape, done.start, done.last, cur.content.width, cur.content.height).map((pts) => ({ kind: b.kind, color: b.color, width: b.width, points: pts }))
+          settle(inbox, 0, added, cur.page.strokes.length + added.length, live, liveShape)
           cur.onCommit(cur.page.id, [...cur.page.strokes, ...added])
         }
+        }
+        finish()
+        clear()
       },
     }
   }, [])
@@ -268,13 +266,6 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
 
   const gesture = useSimultaneousGestures(draw, pinch, twoFingers)
 
-  const toPx = (pts: number[]) => pts.map((v, j) => (j % 2 === 0 ? v * width : v * height))
-  const inkSize = (s: Stroke) => Math.max(1, s.width * short)
-  const committed = useMemo(
-    () => page.strokes.map((s, i) => <StrokeEl key={i} px={toPx(s.points)} size={inkSize(s)} {...liveStyle(s.kind, s.color)} />),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [page.strokes, width, height, short],
-  )
   const eraserRing = pen.tool === 'eraser' && touch !== null
 
   return (
@@ -283,10 +274,9 @@ const PageCard = memo(function PageCard({ page, index, total, width, pen, edge, 
         <View style={[styles.sheet, { width, height }, styles.sheetEditing]}>
           <SwapImage uri={preview.uri} tag={preview.rev} />
           <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-            {committed}
+            <InkLayer strokes={page.strokes} area={{ x: 0, y: 0, w: width, h: height }} inbox={inbox} erasing={erasing} eraseColor={ERASE_MARK} />
             <LiveInk points={live} size={Math.max(1, pen.brush.width * short)} {...liveStyle(pen.brush.kind, pen.brush.color)} />
             <LiveShapes shapes={liveShape} size={Math.max(1, pen.brush.width * short)} {...liveStyle(pen.brush.kind, pen.brush.color)} />
-            {erasing.map((i) => (page.strokes[i] ? <StrokeEl key={`e${i}`} px={toPx(page.strokes[i].points)} size={inkSize(page.strokes[i]) + 6} color={ERASE_MARK} opacity={1} /> : null))}
           </Canvas>
           {eraserRing && touch ? <View pointerEvents="none" style={[styles.ring, { left: touch.x - ERASE_REACH, top: touch.y - ERASE_REACH }]} /> : null}
           {preview.busy && !preview.uri ? <ActivityIndicator color={colors.bar} style={StyleSheet.absoluteFill} /> : null}

@@ -32,9 +32,11 @@ export const useSession = create<SessionState>((set) => ({
           set({ status: 'signedIn', user: JSON.parse(cachedUser) as User })
           return
         } catch {
-          await clearToken()
+          // The saved profile is unreadable: sign in again.
         }
       }
+      // A token without a usable profile cannot restore a session, so do not keep it.
+      await clearToken()
     } catch {
       // storage unavailable: fall through to signed out
     }
@@ -53,16 +55,20 @@ export const useSession = create<SessionState>((set) => ({
     set({ status: 'signedIn', user: result.user })
   },
   signOut: async () => {
-    await googleSignOut()
-    await clearToken()
-    await wipeLocalData()
-    clearDownloads()
-    set({ status: 'signedOut', user: null })
+    // Whatever fails while clearing local data, the person ends up signed out and never stuck signed in.
+    try {
+      await googleSignOut()
+      await clearToken()
+      await wipeLocalData()
+      clearDownloads()
+    } finally {
+      set({ status: 'signedOut', user: null })
+    }
   },
 }))
 
 setUnauthorizedHandler(() => {
   if (useSession.getState().status === 'signedIn') {
-    void useSession.getState().signOut()
+    useSession.getState().signOut().catch(() => undefined)
   }
 })

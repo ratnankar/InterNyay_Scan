@@ -127,6 +127,17 @@ export async function importFromGallery(sessionId: string, max: number): Promise
   return pages
 }
 
+// Pages from the phone's own scanner arrive cropped and straightened, so they are kept whole with no page search.
+export async function importFromScanner(uris: string[], sessionId: string): Promise<EditPage[]> {
+  const pages: EditPage[] = []
+  try {
+    for (const uri of uris) pages.push(await normalize(uri, sessionId, false))
+  } finally {
+    uris.forEach(removeTempFile)
+  }
+  return pages
+}
+
 export async function importFromPdf(sessionId: string, max: number): Promise<EditPage[]> {
   if (max <= 0) return []
   const picked = await DocumentPicker.getDocumentAsync({

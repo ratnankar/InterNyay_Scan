@@ -10,7 +10,7 @@ import { PressScale } from '@/components/PressScale'
 import { fonts } from '@/theme'
 import { tap } from '@/utils/haptics'
 
-export type DockPen = 'pen' | 'highlight' | 'eraser'
+type DockPen = 'pen' | 'highlight' | 'eraser'
 
 type McIcon = ComponentProps<typeof MaterialCommunityIcons>['name']
 type FeatherIcon = ComponentProps<typeof Feather>['name']

@@ -121,10 +121,10 @@ export function ToolArt({ tool, color, w }: { tool: ToolId; color: string; w: nu
   )
 }
 
-export const DOT = 34
+const DOT = 34
 const RING = ['#FF3B30', '#FF9500', '#FFCC00', '#34C759', '#00C7BE', '#007AFF', '#AF52DE', '#FF2D92', '#FF3B30']
 
-export function ColorDot({ color, top, onPress, size = DOT }: { color: string; top: number; onPress: () => void; size?: number }) {
+function ColorDot({ color, top, onPress, size = DOT }: { color: string; top: number; onPress: () => void; size?: number }) {
   const ring = Math.max(2, Math.round(size / 11))
   return (
     <PressScale onPress={onPress} accessibilityRole="button" accessibilityLabel="Colour and thickness" hitSlop={10} style={[styles.dot, { width: size, height: size, marginTop: top }]}>

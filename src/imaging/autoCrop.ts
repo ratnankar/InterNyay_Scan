@@ -1,6 +1,6 @@
 'worklet'
 
-import { type Point, type Quad, polygonArea } from './geometry'
+import { type Point, type Quad, convexHull, polygonArea } from './geometry'
 
 export function rgbaToGray(rgba: ArrayLike<number>, width: number, height: number): Uint8Array {
   const gray = new Uint8Array(width * height)
@@ -144,26 +144,6 @@ function fillHoles(mask: Uint8Array, width: number, height: number): { mask: Uin
     }
   }
   return { mask: out, size }
-}
-
-function convexHull(points: Point[]): Point[] {
-  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y)
-  if (sorted.length < 3) return sorted
-  const cross = (o: Point, a: Point, b: Point) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
-  const lower: Point[] = []
-  for (const p of sorted) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop()
-    lower.push(p)
-  }
-  const upper: Point[] = []
-  for (let i = sorted.length - 1; i >= 0; i--) {
-    const p = sorted[i]
-    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop()
-    upper.push(p)
-  }
-  lower.pop()
-  upper.pop()
-  return lower.concat(upper)
 }
 
 function intersect(a: Point, b: Point, c: Point, d: Point): Point | null {

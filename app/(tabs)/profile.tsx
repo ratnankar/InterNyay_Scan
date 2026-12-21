@@ -6,7 +6,7 @@ import { QUALITY, type QualityId } from '@/constants'
 import { clearAllDrafts } from '@/pipeline/importPages'
 import { clearExports } from '@/pdf/localPdf'
 import { useSession } from '@/store/session'
-import { useSettings } from '@/store/settings'
+import { useSettings, type ScannerMode } from '@/store/settings'
 import { type Theme, type ThemeMode, space, useStyles, useTheme } from '@/theme'
 import { usePendingRows } from '@/upload/usePending'
 import { initials } from '@/utils/format'
@@ -16,7 +16,7 @@ export default function Profile() {
   const styles = useStyles(makeStyles)
   const user = useSession((s) => s.user)
   const signOut = useSession((s) => s.signOut)
-  const { quality, theme, setQuality, setTheme } = useSettings()
+  const { quality, theme, scanner, setQuality, setTheme, setScanner } = useSettings()
   const { waiting } = usePendingRows()
 
   const confirmSignOut = () => {
@@ -89,6 +89,22 @@ export default function Profile() {
               options={(Object.keys(QUALITY) as QualityId[]).map((id) => ({ id, label: QUALITY[id].label }))}
             />
             <Text style={type.caption}>{QUALITY[quality].hint}</Text>
+          </View>
+          <View style={styles.setting}>
+            <Text style={type.label}>Scanner</Text>
+            <Segmented<ScannerMode>
+              value={scanner}
+              onChange={setScanner}
+              options={[
+                { id: 'camera', label: 'Live camera' },
+                { id: 'smart', label: 'Phone scanner' },
+              ]}
+            />
+            <Text style={type.caption}>
+              {scanner === 'camera'
+                ? "Uses InterNyay Scan's own camera with its page outline, manual and ID card modes."
+                : "Uses your phone's own document scanner and its own screen: it finds the page edges, captures by itself and straightens the page."}
+            </Text>
           </View>
         </Card>
 

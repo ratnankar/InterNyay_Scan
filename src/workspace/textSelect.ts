@@ -1,4 +1,5 @@
 import { joinWords, nearestWord, orderWords, rangeBetween, type PickWord } from '@/ocr/select'
+import { clamp01 } from '@/imaging/marks'
 import type { OcrWord } from '@/ocr/types'
 import type { Rect } from './types'
 
@@ -8,7 +9,7 @@ export function toPageWords(page: { width: number; height: number; words: OcrWor
   return { width: page.width, height: page.height, words: orderWords(page.words.filter((w) => w.t.trim().length > 0 && w.w > 0 && w.h > 0)) }
 }
 
-export function wordGap(w: PickWord, x: number, y: number): number {
+function wordGap(w: PickWord, x: number, y: number): number {
   const dx = x < w.x ? w.x - x : x > w.x + w.w ? x - (w.x + w.w) : 0
   const dy = y < w.y ? w.y - y : y > w.y + w.h ? y - (w.y + w.h) : 0
   return Math.hypot(dx, dy)
@@ -20,8 +21,6 @@ export function wordNear(pw: PageWords, x: number, y: number, factor = 1.8): num
   const w = pw.words[i]
   return wordGap(w, x, y) <= Math.max(8, w.h * factor) ? i : -1
 }
-
-const clamp01 = (n: number) => Math.min(1, Math.max(0, n))
 
 type Band = { top: number; bottom: number }
 type Run = { line: number; x1: number; x2: number; h: number }
@@ -144,4 +143,24 @@ export function selectionText(pw: PageWords, a: number, b: number): string {
 
 export function pointInRects(rects: Rect[], x: number, y: number): boolean {
   return rects.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
+}
+
+// A level marker swipe over text is fitted to that line: centred on it, as tall as the letters, and out
+// to whole words. `points` are normalized to the page. Returns null when the swipe is not along one line.
+export function fitToText(points: number[], page: PageWords): { points: number[]; width: number } | null {
+  const xs = points.filter((_, i) => i % 2 === 0).map((v) => v * page.width)
+  const ys = points.filter((_, i) => i % 2 === 1).map((v) => v * page.height)
+  if (xs.length < 2) return null
+  const x0 = Math.min(...xs)
+  const x1 = Math.max(...xs)
+  const y = ys.reduce((a, v) => a + v, 0) / ys.length
+  const line = page.words.filter((w) => y >= w.y && y <= w.y + w.h && w.x < x1 && w.x + w.w > x0)
+  if (line.length === 0) return null
+  const h = line.map((w) => w.h).sort((a, b) => a - b)[Math.floor(line.length / 2)]
+  if (Math.max(...ys) - Math.min(...ys) > h) return null
+  const mid = line.reduce((a, w) => a + w.y + w.h / 2, 0) / line.length / page.height
+  const left = Math.min(...line.map((w) => w.x))
+  const right = Math.max(...line.map((w) => w.x + w.w))
+  const inset = Math.min(h * 0.4, (right - left) / 2)
+  return { points: [(left + inset) / page.width, mid, (right - inset) / page.width, mid], width: (h * 1.15) / Math.min(page.width, page.height) }
 }

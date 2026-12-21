@@ -64,6 +64,12 @@
         }
       ],
       [
+        "react-native-document-scanner-plugin",
+        {
+          "cameraPermission": "InterNyay Scan uses the camera to scan your legal documents."
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "image": "./assets/splash-icon.png",

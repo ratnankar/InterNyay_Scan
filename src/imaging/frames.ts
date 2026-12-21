@@ -49,7 +49,7 @@ export function nativeLuma(luma: Uint8Array, stride: number, sw: number, sh: num
 // ---- Colour for the page model ----
 
 type ChromaPlane = { data: Uint8Array; stride: number; step: number; offset: number }
-export type Chroma = { u: ChromaPlane; v: ChromaPlane }
+type Chroma = { u: ChromaPlane; v: ChromaPlane }
 type PlaneLike = { width: number; height: number; bytesPerRow: number; getPixelBuffer(): ArrayBuffer }
 
 // The colour planes of a camera frame, or null for a grey-only frame. Two layouts exist: separate blue and red planes

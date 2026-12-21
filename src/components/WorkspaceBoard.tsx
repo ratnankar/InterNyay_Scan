@@ -308,46 +308,42 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
     [glide],
   )
 
-  const move = useMemo(() => {
-    let start = { cx: 0, cy: 0, d: 1, x: 0, y: 0, s: 1 }
-    let fingers = 0
-    return {
-      update: (x: number, y: number, pointers: number, zoom: number) => {
-        if (pointers === 0) return
-        cancelAnimationFrame(glideFrame.current)
-        const now = { cx: x - view.current.left, cy: y - view.current.top, d: zoom }
-        const count = Math.min(2, pointers)
-        if (count !== fingers) {
-          fingers = count
-          start = { ...now, ...cam.current }
-          return
-        }
-        const s = count === 2 ? clampZoom(start.s * (now.d / start.d)) : start.s
-        setCam(now.cx - ((start.cx - start.x) / start.s) * s, now.cy - ((start.cy - start.y) / start.s) * s, s)
-      },
-      end: () => {
-        fingers = 0
-      },
-    }
-  }, [setCam])
-  const zoomNow = useRef(1)
+  // Dragging moves the board by how far the fingers travelled; pinching scales it about the point between them.
+  // The two are separate so that a pinch works even when that middle point stays still.
+  const last = useRef({ x: 0, y: 0, fingers: 0 })
+  const lastScale = useRef(1)
+  const drag = (ax: number, ay: number, pointers: number) => {
+    if (pointers === 0) return
+    cancelAnimationFrame(glideFrame.current)
+    const prev = last.current
+    last.current = { x: ax, y: ay, fingers: pointers }
+    if (pointers !== prev.fingers) return
+    const { x, y, s } = cam.current
+    setCam(x + ax - prev.x, y + ay - prev.y, s)
+  }
+  const dragEnd = () => {
+    last.current.fingers = 0
+  }
   const pan = usePanGesture({
     runOnJS: true,
     minDistance: 4,
     averageTouches: true,
-    onUpdate: (e) => move.update(e.absoluteX, e.absoluteY, e.numberOfPointers, zoomNow.current),
-    onFinalize: () => move.end(),
+    onUpdate: (e) => drag(e.absoluteX, e.absoluteY, e.numberOfPointers),
+    onFinalize: dragEnd,
   })
   const pinch = usePinchGesture({
     runOnJS: true,
     onActivate: () => {
-      zoomNow.current = 1
+      lastScale.current = 1
     },
     onUpdate: (e) => {
-      zoomNow.current = e.scale
-    },
-    onFinalize: () => {
-      zoomNow.current = 1
+      const factor = e.scale / lastScale.current
+      lastScale.current = e.scale
+      if (!Number.isFinite(factor) || factor <= 0) return
+      cancelAnimationFrame(glideFrame.current)
+      const { x, y, s } = cam.current
+      const next = clampZoom(s * factor)
+      setCam(e.focalX - ((e.focalX - x) / s) * next, e.focalY - ((e.focalY - y) / s) * next, next)
     },
   })
   const touch = useSimultaneousGestures(pan, pinch)
@@ -355,8 +351,8 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
     runOnJS: true,
     minPointers: 2,
     averageTouches: true,
-    onUpdate: (e) => move.update(e.absoluteX, e.absoluteY, e.numberOfPointers, zoomNow.current),
-    onFinalize: () => move.end(),
+    onUpdate: (e) => drag(e.absoluteX, e.absoluteY, e.numberOfPointers),
+    onFinalize: dragEnd,
   })
 
   const liveInk = useSharedValue<number[]>([])
@@ -399,8 +395,9 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
       pts.push(p.x, p.y)
       liveInk.set(pts.slice())
     },
-    onFinalize: () => {
-      const pts = strokePoints.current
+    onFinalize: (e) => {
+      // A second finger cancels the pen: the few points drawn by then are the start of a pinch, not ink.
+      const pts = e.canceled && strokePoints.current.length < 24 ? [] : strokePoints.current
       strokePoints.current = []
       liveInk.set([])
       if (eraser) {

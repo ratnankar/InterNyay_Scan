@@ -15,11 +15,11 @@ import { clearPreviewMemo } from '@/imaging/usePreview'
 import { useDraft } from '@/store/draft'
 import { useMarkup } from '@/store/markup'
 import { useSession } from '@/store/session'
-import { useWorkspaces } from '@/store/workspace'
-import { startWorkspaceSync } from '@/workspace/sync'
 import { useSettings } from '@/store/settings'
+import { useWorkspaces } from '@/store/workspace'
 import { useTheme } from '@/theme'
 import { startupCleanup } from '@/upload/pending'
+import { startWorkspaceSync } from '@/workspace/sync'
 
 void SplashScreen.preventAutoHideAsync()
 
@@ -36,13 +36,7 @@ export default function RootLayout() {
   const reduced = useReducedMotion()
 
   useEffect(() => {
-    void (async () => {
-      try {
-        await startupCleanup()
-      } catch {
-        return
-      }
-    })()
+    startupCleanup().catch(() => undefined)
     void useSettings.getState().load()
     void useSession.getState().restore()
   }, [])

@@ -18,10 +18,11 @@ import { PressScale } from '@/components/PressScale'
 import { WorkspaceDock } from '@/components/WorkspaceDock'
 import { ActionSheet } from '@/components/Sheet'
 import { type BoardHandle, WorkspaceBoard } from '@/components/WorkspaceBoard'
-import { Canvas, LiveInk, LiveShapes, StrokeEl, liveStyle } from '@/components/StrokeEl'
+import { Canvas, LiveInk, LiveShapes, liveStyle } from '@/components/StrokeEl'
 import { EmptyState, Header, Screen } from '@/components/ui'
+import { EMPTY_INBOX, InkLayer, settle, type Inbox } from '@/components/InkLayer'
 import { UndoRedo, usePen, type Pen } from '@/components/usePen'
-import { clamp01, isDrawn, shapePaths, shortEdge, simplifyPoints, strokeNear, type Stroke } from '@/imaging/marks'
+import { clamp01, eraseAt, shapePaths, shortEdge, finishStroke, type Stroke } from '@/imaging/marks'
 import type { Doc } from '@/api/types'
 import type { EditPage } from '@/pipeline/types'
 import { recognizeImage } from '@/ocr/recognize'
@@ -29,7 +30,7 @@ import { joinWords, nearestWord } from '@/ocr/select'
 import { Circle, Path } from '@shopify/react-native-skia'
 import { loadLines, saveLines } from '@/workspace/sourceLines'
 import { loadWords, saveWords } from '@/workspace/wordCache'
-import { type PageWords, areaRects, pointInRects, rectsBounds, selectionRects, selectionText, toPageWords, wordNear, wordsInRect } from '@/workspace/textSelect'
+import { type PageWords, areaRects, pointInRects, rectsBounds, selectionRects, selectionText, fitToText, toPageWords, wordNear, wordsInRect } from '@/workspace/textSelect'
 import { sharePdf } from '@/pdf/localPdf'
 import { saveMarkedCopy } from '@/pdf/saveMarked'
 import { useMarkup } from '@/store/markup'
@@ -50,11 +51,9 @@ const WS_BLUE = '#2F80ED'
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z))
 const PAGE_PX = 2400
 const PAGE_MAX_HEIGHT = 3400
-const ERASE_REACH = 14
-const ERASE_MARK = 'rgba(255,59,48,0.55)'
 
-type Ink = { erasing: number[]; touch: { x: number; y: number } | null }
-const NO_INK: Ink = { erasing: [], touch: null }
+type Ink = { cut: Stroke[] | null; touch: { x: number; y: number } | null }
+const NO_INK: Ink = { cut: null, touch: null }
 // rects are the lines of text the pick covers; fallback is true while only the dragged box is known (a picture, or text not read yet).
 type MarkView = { id: string; rect: Rect; rects: Rect[]; bar: Rect; fallback: boolean }
 const NO_MARKS: MarkView[] = []
@@ -128,6 +127,7 @@ type PageProps = {
   liveInk: SharedValue<number[]>
   liveShape: SharedValue<number[][]>
   livePage: SharedValue<number>
+  inbox: SharedValue<Inbox>
   liveRect: SharedValue<number[]>
   rectPage: SharedValue<number>
   flashRects: Rect[]
@@ -138,17 +138,14 @@ type PageProps = {
   gutter: number
 }
 
-const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, h, editPage, ink, liveInk, liveShape, livePage, liveRect, rectPage, flashRects, flashOpacity, marks, sel, pen, gutter }: PageProps) {
+const NO_STROKES: Stroke[] = []
+
+const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, h, editPage, ink, liveInk, liveShape, livePage, inbox, liveRect, rectPage, flashRects, flashOpacity, marks, sel, pen, gutter }: PageProps) {
   const styles = useStyles(makeStyles)
   const cw = w
   const ch = h - 2
   const short = shortEdge(cw, ch)
-  const toPx = (pts: number[]) => pts.map((v, j) => (j % 2 === 0 ? v * cw : v * ch))
-  const strokes = editPage?.strokes
-  const committed = useMemo(
-    () => (strokes ? strokes.map((s, i) => <StrokeEl key={i} px={toPx(s.points)} size={Math.max(1, s.width * short)} {...liveStyle(s.kind, s.color)} />) : null),
-    [strokes, cw, ch, short],
-  )
+  const strokes = editPage?.strokes ?? NO_STROKES
   const ownInk = useDerivedValue(() => (livePage.get() === index ? liveInk.get() : []))
   const ownShape = useDerivedValue(() => (livePage.get() === index ? liveShape.get() : []))
   const rectStyle = useAnimatedStyle(() => {
@@ -163,14 +160,9 @@ const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, 
       {near ? <Image source={{ uri: item.uri }} style={StyleSheet.absoluteFill} resizeMode="stretch" resizeMethod="scale" fadeDuration={0} /> : null}
       {near ? (
         <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-          {committed}
+          <InkLayer strokes={ink.cut ?? strokes} area={{ x: 0, y: 0, w: cw, h: ch }} inbox={inbox} page={index} />
           <LiveInk points={ownInk} size={Math.max(1, pen.brush.width * short)} {...liveStyle(pen.brush.kind, pen.brush.color)} />
           <LiveShapes shapes={ownShape} size={Math.max(1, pen.brush.width * short)} {...liveStyle(pen.brush.kind, pen.brush.color)} />
-          {editPage
-            ? ink.erasing.map((i) =>
-                editPage.strokes[i] ? <StrokeEl key={`e${i}`} px={toPx(editPage.strokes[i].points)} size={Math.max(1, editPage.strokes[i].width * short) + 6} color={ERASE_MARK} opacity={1} /> : null,
-              )
-            : null}
         </Canvas>
       ) : null}
       {near
@@ -249,6 +241,7 @@ export default function PdfViewer() {
   const liveInk = useSharedValue<number[]>([])
   const liveShape = useSharedValue<number[][]>([])
   const livePage = useSharedValue(-1)
+  const inbox = useSharedValue<Inbox>(EMPTY_INBOX)
   const liveRect = useSharedValue<number[]>([0, 0, 0, 0])
   const rectPage = useSharedValue(-1)
   const flashOpacity = useSharedValue(0)
@@ -271,7 +264,7 @@ export default function PdfViewer() {
   const connectorStyle = useAnimatedStyle(() => ({ opacity: connectorOpacity.get() }))
   const rowRef = useRef<ViewInstance>(null)
   const [added, setAdded] = useState<string | null>(null)
-  const env = useRef<{ editing: boolean; selecting: boolean; pen: Pen; pageWidth: number; gutter: number; uri: string; marks: Record<number, MarkView[]>; words: (page: number) => WordState; onSelect: (page: number, rect: Rect) => void; onMark: (id: string) => void; onTextSel: (page: number, a: number, b: number) => void; onTextDone: (page: number, a: number, b: number) => void; onTextClear: () => void }>({ editing, selecting, pen, pageWidth: 0, gutter: space.lg, uri, marks: {}, words: () => undefined, onSelect: () => undefined, onMark: () => undefined, onTextSel: () => undefined, onTextDone: () => undefined, onTextClear: () => undefined })
+  const env = useRef<{ editing: boolean; selecting: boolean; pen: Pen; pageWidth: number; gutter: number; uri: string; marks: Record<number, MarkView[]>; words: (page: number) => WordState; read: (page: number) => void; onSelect: (page: number, rect: Rect) => void; onMark: (id: string) => void; onTextSel: (page: number, a: number, b: number) => void; onTextDone: (page: number, a: number, b: number) => void; onTextClear: () => void }>({ editing, selecting, pen, pageWidth: 0, gutter: space.lg, uri, marks: {}, words: () => undefined, read: () => undefined, onSelect: () => undefined, onMark: () => undefined, onTextSel: () => undefined, onTextDone: () => undefined, onTextClear: () => undefined })
 
   useEffect(() => {
     let alive = true
@@ -408,8 +401,8 @@ export default function PdfViewer() {
 
   const gesture = useMemo(() => {
     let fingers = 0
-    let start = { cx: 0, cy: 0, d: 1, x: 0, y: 0, s: 1 }
-    type Draw = { page: number; action: 'free' | 'eraser' | 'shape' | 'select' | 'text'; points: number[]; start: { x: number; y: number }; last: { x: number; y: number }; erased: Set<number>; a: number; b: number }
+    let last = { x: 0, y: 0 }
+    type Draw = { page: number; action: 'free' | 'eraser' | 'shape' | 'select' | 'text'; points: number[]; start: { x: number; y: number }; last: { x: number; y: number }; kept: Stroke[] | null; a: number; b: number }
     let draw: Draw | null = null
 
     const pagePoint = (i: number, sx: number, sy: number, inside: boolean) => {
@@ -449,31 +442,26 @@ export default function PdfViewer() {
     const eraseTo = (d: Draw, a: { x: number; y: number }, b: { x: number; y: number }) => {
       const pg = model(d.page)
       const z = size(d.page)
-      const reach = ERASE_REACH / ((z.w / pg.width) * cam.current.s)
+      const reach = env.current.pen.brush.width / ((z.w / pg.width) * cam.current.s)
       const steps = Math.max(1, Math.ceil((Math.hypot((b.x - a.x) * z.w, (b.y - a.y) * z.h) * cam.current.s) / 6))
-      const before = d.erased.size
+      const before = d.kept ?? pg.strokes
+      let kept = before
       for (let k = 0; k <= steps; k++) {
         const x = a.x + ((b.x - a.x) * k) / steps
         const y = a.y + ((b.y - a.y) * k) / steps
-        pg.strokes.forEach((st, i) => {
-          if (!d.erased.has(i) && isDrawn(st) && strokeNear(st, x, y, reach, pg.width, pg.height)) d.erased.add(i)
-        })
+        kept = eraseAt(kept, x, y, reach, pg.width, pg.height)
       }
-      if (d.erased.size !== before) setInk((cur) => ({ page: d.page, ink: { ...cur.ink, erasing: [...d.erased] } }))
+      if (kept === before) return
+      d.kept = kept
+      setInk((cur) => ({ page: d.page, ink: { ...cur.ink, cut: kept } }))
     }
     const show = (d: Draw, touch: { x: number; y: number } | null, patch: Partial<Ink>) => setInk({ page: d.page, ink: { ...NO_INK, touch, ...patch } })
-    let stamp = 0
-    const clear = (later = false) => {
+    const clear = () => {
       draw = null
-      const reset = () => {
-        liveInk.set([])
-        liveShape.set([])
-        livePage.set(-1)
-        rectPage.set(-1)
-      }
-      const mine = ++stamp
-      if (later) requestAnimationFrame(() => requestAnimationFrame(() => (stamp === mine ? reset() : undefined)))
-      else reset()
+      liveInk.set([])
+      liveShape.set([])
+      livePage.set(-1)
+      rectPage.set(-1)
       setInk((cur) => (cur.page === -1 ? cur : { page: -1, ink: NO_INK }))
     }
 
@@ -490,16 +478,20 @@ export default function PdfViewer() {
       if (!pg) return
       const brush = env.current.pen.brush
       if (d.action === 'free') {
-        if (d.points.length < 4) return
-        const stroke: Stroke = { kind: brush.kind, color: brush.color, width: brush.width, points: simplifyPoints(d.points, 0.0015) }
+        if (d.points.length < 2) return
+        const tw = env.current.words(d.page)
+        const fit = brush.kind === 'highlight' && tw && typeof tw === 'object' ? fitToText(d.points, tw) : null
+        const stroke: Stroke = { kind: brush.kind, color: brush.color, width: brush.width, points: finishStroke(d.points, brush.kind, pg.width, pg.height), ...fit }
+        settle(inbox, d.page, [stroke], pg.strokes.length + 1, liveInk, liveShape)
         useMarkup.getState().commit(pg.id, { strokes: [...pg.strokes, stroke], texts: pg.texts })
       } else if (d.action === 'eraser') {
-        if (d.erased.size === 0) return
-        useMarkup.getState().commit(pg.id, { strokes: pg.strokes.filter((_, i) => !d.erased.has(i)), texts: pg.texts })
+        if (!d.kept) return
+        useMarkup.getState().commit(pg.id, { strokes: d.kept, texts: pg.texts })
       } else {
         const z = size(d.page)
         if (Math.hypot((d.last.x - d.start.x) * z.w, (d.last.y - d.start.y) * z.h) * cam.current.s < 8) return
         const added: Stroke[] = shapePaths(env.current.pen.shape, d.start, d.last, pg.width, pg.height).map((points) => ({ kind: brush.kind, color: brush.color, width: brush.width, points }))
+        settle(inbox, d.page, added, pg.strokes.length + added.length, liveInk, liveShape)
         useMarkup.getState().commit(pg.id, { strokes: [...pg.strokes, ...added], texts: pg.texts })
       }
     }
@@ -509,7 +501,6 @@ export default function PdfViewer() {
         stop()
         fingers = 0
         draw = null
-        stamp++
         if (!(env.current.editing || env.current.selecting) || pointers !== 1) return
         const sx = x - view.current.left
         const sy = y - view.current.top
@@ -517,13 +508,15 @@ export default function PdfViewer() {
         const p = i === null ? null : pagePoint(i, sx, sy, true)
         if (i === null || !p || (!model(i) && !env.current.selecting)) return
         const tool = env.current.pen.tool
+        // The page's text is read on the first marker swipe, so later ones can fit the line.
+        if (tool === 'highlight') env.current.read(i)
         let textStart = -1
         if (env.current.selecting) {
           const tw = env.current.words(i)
           if (tw === undefined || tw === 'reading') return
           if (tw !== 'failed') textStart = wordNear(tw, p.x * tw.width, p.y * tw.height)
         }
-        const d: Draw = { page: i, action: env.current.selecting ? (textStart >= 0 ? 'text' : 'select') : tool === 'eraser' ? 'eraser' : tool === 'shape' ? 'shape' : 'free', points: [p.x, p.y], start: p, last: p, erased: new Set(), a: textStart, b: textStart }
+        const d: Draw = { page: i, action: env.current.selecting ? (textStart >= 0 ? 'text' : 'select') : tool === 'eraser' ? 'eraser' : tool === 'shape' ? 'shape' : 'free', points: [p.x, p.y], start: p, last: p, kept: null, a: textStart, b: textStart }
         draw = d
         const touch = { x: sx, y: sy }
         if (d.action === 'text') {
@@ -543,7 +536,7 @@ export default function PdfViewer() {
           livePage.set(i)
         }
       },
-      update: (x: number, y: number, pointers: number, zoom: number) => {
+      update: (x: number, y: number, pointers: number) => {
         if (pointers === 0) return
         if (draw) {
           if (pointers >= 2) {
@@ -582,15 +575,22 @@ export default function PdfViewer() {
             return
           }
         }
-        const now = { cx: x - view.current.left, cy: y - view.current.top, d: zoom }
         const count = Math.min(2, pointers)
+        const prev = last
+        last = { x, y }
         if (count !== fingers) {
           fingers = count
-          start = { ...now, ...cam.current }
           return
         }
-        const s = count === 2 ? clampZoom(start.s * (now.d / start.d)) : start.s
-        move(now.cx - ((start.cx - start.x) / start.s) * s, now.cy - ((start.cy - start.y) / start.s) * s, s)
+        const c = cam.current
+        move(c.x + x - prev.x, c.y + y - prev.y, c.s)
+      },
+      pinch: (factor: number, fx: number, fy: number) => {
+        if (!Number.isFinite(factor) || factor <= 0) return
+        stop()
+        const c = cam.current
+        const s = clampZoom(c.s * factor)
+        move(fx - ((fx - c.x) / c.s) * s, fy - ((fy - c.y) / c.s) * s, s)
       },
       end: (vx: number, vy: number) => {
         const d = draw
@@ -598,7 +598,7 @@ export default function PdfViewer() {
           try {
             commitDraw(d)
           } finally {
-            clear(true)
+            clear()
           }
           return
         }
@@ -623,7 +623,7 @@ export default function PdfViewer() {
     }
   }, [move, stop, fling])
 
-  const zoomNow = useRef(1)
+  const lastScale = useRef(1)
   const lastSpeed = useRef({ x: 0, y: 0 })
 
   const dragPage = usePanGesture({
@@ -631,7 +631,7 @@ export default function PdfViewer() {
     minDistance: 0,
     averageTouches: true,
     onBegin: (e) => gesture.begin(e.absoluteX, e.absoluteY, e.numberOfPointers),
-    onUpdate: (e) => gesture.update(e.absoluteX, e.absoluteY, e.numberOfPointers, zoomNow.current),
+    onUpdate: (e) => gesture.update(e.absoluteX, e.absoluteY, e.numberOfPointers),
     onDeactivate: (e) => {
       lastSpeed.current = { x: e.velocityX / 1000, y: e.velocityY / 1000 }
     },
@@ -645,13 +645,12 @@ export default function PdfViewer() {
   const pinchPage = usePinchGesture({
     runOnJS: true,
     onActivate: () => {
-      zoomNow.current = 1
+      lastScale.current = 1
     },
     onUpdate: (e) => {
-      zoomNow.current = e.scale
-    },
-    onFinalize: () => {
-      zoomNow.current = 1
+      const factor = e.scale / lastScale.current
+      lastScale.current = e.scale
+      gesture.pinch(factor, e.focalX, e.focalY)
     },
   })
 
@@ -700,6 +699,7 @@ export default function PdfViewer() {
   }, [markList, lineMap])
   env.current = { editing, selecting, pen, pageWidth, gutter, uri, marks: markPages,
     words: (i) => wordsRef.current[i],
+    read: (i) => ensureWords(i),
     onSelect: (i, r) => void collect(i, r),
     onMark: (id) => focusCard(id),
     onTextSel: (i, a, b) => showTextSel(i, a, b),
@@ -1270,6 +1270,7 @@ export default function PdfViewer() {
                 liveInk={liveInk}
                 liveShape={liveShape}
                 livePage={livePage}
+                inbox={inbox}
                 liveRect={liveRect}
                 rectPage={rectPage}
                 flashRects={flash && flash.page === index ? flash.rects : NO_RECTS}

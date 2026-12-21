@@ -288,7 +288,7 @@ export function parseFocus(raw: string | null | undefined): SourceFocus | null {
   return { page: page - 1, rect: { x, y, w, h } }
 }
 
-export type PageSlot = { top: number; height: number }
+type PageSlot = { top: number; height: number }
 
 export function focusView(
   focus: SourceFocus,

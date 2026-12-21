@@ -139,12 +139,13 @@ export function curveOps(px: number[]): PathOp[] {
 // ---- shapes ----
 
 export type ShapeId = 'line' | 'rect' | 'ellipse' | 'arrow'
-export type Pt = { x: number; y: number }
+type Pt = { x: number; y: number }
 
 // The strokes that make up a shape dragged from `a` to `b` (normalized points). `cw` and `ch` are the
 // content size in pixels, so an arrow head and an ellipse look right on a page that is not square.
 // Corners are doubled so the smoothing in curveOps keeps them sharp.
-export function shapePaths(shape: ShapeId, a: Pt, b: Pt, cw: number, ch: number): number[][] {
+export function shapePaths(shape: ShapeId, a: Pt, to: Pt, cw: number, ch: number): number[][] {
+  const b = snapShape(shape, a, to, cw, ch)
   if (shape === 'line') return [[a.x, a.y, b.x, b.y]]
   if (shape === 'rect') {
     const p0 = { x: a.x, y: a.y }
@@ -236,7 +237,7 @@ export function strokesInLasso(strokes: Stroke[], lasso: number[]): number[] {
   return out
 }
 
-export type Bounds = { x0: number; y0: number; x1: number; y1: number }
+type Bounds = { x0: number; y0: number; x1: number; y1: number }
 
 export function strokeBounds(strokes: Stroke[], indexes: number[]): Bounds | null {
   let b: Bounds | null = null
@@ -260,4 +261,78 @@ export function moveStrokes(strokes: Stroke[], indexes: number[], dx: number, dy
   const my = Math.min(1 - b.y1, Math.max(-b.y0, dy))
   const chosen = new Set(indexes)
   return strokes.map((s, i) => (chosen.has(i) ? { ...s, points: s.points.map((v, k) => v + (k % 2 === 0 ? mx : my)) } : s))
+}
+
+// Tidies a freehand stroke when the finger lifts. A marker pass that is nearly straight becomes straight
+// (and level or upright if it is close), so it sits cleanly on a line of text. Other ink has the
+// small shake of the hand taken out. `cw` and `ch` are the content size in pixels.
+export function finishStroke(points: number[], kind: StrokeKind, cw: number, ch: number): number[] {
+  const p = simplifyPoints(points, 0.0015)
+  if (p.length <= 4 || (kind !== 'pen' && kind !== 'pencil' && kind !== 'highlight')) return p
+  const n = p.length
+  if (kind === 'highlight') {
+    const dx = (p[n - 2] - p[0]) * cw
+    const dy = (p[n - 1] - p[1]) * ch
+    const len = Math.hypot(dx, dy)
+    const short = Math.min(cw, ch)
+    let off = 0
+    for (let i = 0; i < n; i += 2) off = Math.max(off, Math.abs((p[i] - p[0]) * cw * dy - (p[i + 1] - p[1]) * ch * dx) / (len || 1))
+    if (len > short * 0.04 && off <= Math.max(short * 0.006, Math.min(short * 0.015, len * 0.03))) {
+      const mean = (from: number) => p.filter((_, i) => i % 2 === from).reduce((a, v) => a + v, 0) / (n / 2)
+      if (Math.abs(dy) <= len * 0.08) return [p[0], mean(1), p[n - 2], mean(1)]
+      if (Math.abs(dx) <= len * 0.08) return [mean(0), p[1], mean(0), p[n - 1]]
+      return [p[0], p[1], p[n - 2], p[n - 1]]
+    }
+  }
+  return p.map((v, i) => (i < 2 || i >= n - 2 ? v : (p[i - 2] + 2 * v + p[i + 2]) / 4))
+}
+
+// Helps a shape come out true: a line or arrow close to level, upright or 45° snaps to it, and a box or
+// oval with nearly equal sides becomes a square or circle.
+export function snapShape(shape: ShapeId, a: Pt, b: Pt, cw: number, ch: number): Pt {
+  const dx = (b.x - a.x) * cw
+  const dy = (b.y - a.y) * ch
+  if (shape === 'line' || shape === 'arrow') {
+    const step = Math.PI / 4
+    const angle = Math.atan2(dy, dx)
+    const near = Math.round(angle / step) * step
+    if (Math.abs(angle - near) > (4 * Math.PI) / 180) return b
+    const len = Math.hypot(dx, dy)
+    return { x: a.x + (Math.cos(near) * len) / cw, y: a.y + (Math.sin(near) * len) / ch }
+  }
+  const w = Math.abs(dx)
+  const h = Math.abs(dy)
+  if (Math.abs(w - h) > Math.max(w, h) * 0.05) return b
+  const side = (w + h) / 2
+  return { x: a.x + (Math.sign(dx) * side) / cw, y: a.y + (Math.sign(dy) * side) / ch }
+}
+
+// Rubs out only the part of each pen, pencil or marker stroke within `reach` pixels of (x, y), leaving the
+// rest as separate strokes. Returns the same list when nothing was touched.
+export function eraseAt(strokes: Stroke[], x: number, y: number, reach: number, cw: number, ch: number): Stroke[] {
+  let hit = false
+  const out = strokes.flatMap((s) => {
+    if (!isDrawn(s) || !strokeNear(s, x, y, reach, cw, ch)) return [s]
+    const p = s.points
+    const gap = Math.max(1, reach / 3)
+    const limit = reach + (s.width * Math.min(cw, ch)) / 2
+    const pieces: number[][] = [[]]
+    let cut = false
+    const visit = (px: number, py: number) => {
+      if (Math.hypot((px - x) * cw, (py - y) * ch) > limit) pieces[pieces.length - 1].push(px, py)
+      else {
+        cut = true
+        if (pieces[pieces.length - 1].length > 0) pieces.push([])
+      }
+    }
+    visit(p[0], p[1])
+    for (let i = 2; i + 1 < p.length; i += 2) {
+      const steps = Math.max(1, Math.ceil(Math.hypot((p[i] - p[i - 2]) * cw, (p[i + 1] - p[i - 1]) * ch) / gap))
+      for (let k = 1; k <= steps; k++) visit(p[i - 2] + ((p[i] - p[i - 2]) * k) / steps, p[i - 1] + ((p[i + 1] - p[i - 1]) * k) / steps)
+    }
+    if (!cut) return [s]
+    hit = true
+    return pieces.filter((q) => q.length >= 4).map((points) => ({ ...s, points }))
+  })
+  return hit ? out : strokes
 }

@@ -10,3 +10,10 @@ android/
 *.p12
 *.mobileprovision
 expo-env.d.ts
+.DS_Store
+*.log
+npm-debug.log*
+.vscode/
+.idea/
+coverage/
+*.tsbuildinfo

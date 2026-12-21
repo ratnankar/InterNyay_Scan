@@ -3,13 +3,14 @@ import { useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { PressScale } from '@/components/PressScale'
 import type { ShapeId, StrokeKind } from '@/imaging/marks'
+import { useTools, type WidthKey } from '@/store/tools'
 import { tap } from '@/utils/haptics'
 import type { ToolId } from './MarkupTray'
 
 // The pen the person has picked in the Markup drawer: tool, colour and thickness for each tool.
 // Shared by the screens that draw on a document.
 
-export type WidthKey = 'pen' | 'pencil' | 'fountain' | 'highlight' | 'shape'
+export type { WidthKey }
 export type Pen = { tool: ToolId; shape: ShapeId; brush: { kind: StrokeKind; color: string; width: number } }
 
 const TOOLSET: ToolId[] = ['pen', 'pencil', 'highlight', 'fountain', 'eraser', 'shape']
@@ -19,23 +20,21 @@ const RANGES: Record<WidthKey, [number, number]> = {
   fountain: [0.004, 0.03],
   highlight: [0.015, 0.07],
   shape: [0.002, 0.02],
+  eraser: [6, 40],
 }
 
 export function usePen() {
   const [tool, setTool] = useState<ToolId>('pen')
-  const [shape, setShape] = useState<ShapeId>('rect')
   const [options, setOptions] = useState(false)
-  const [inkColor, setInkColor] = useState('#FF3B30')
-  const [hlColor, setHlColor] = useState('#FFCC00')
-  const [widths, setWidths] = useState<Record<WidthKey, number>>({ pen: 0.004, pencil: 0.005, fountain: 0.009, highlight: 0.035, shape: 0.004 })
-  const key: WidthKey = tool === 'pen' || tool === 'pencil' || tool === 'fountain' || tool === 'highlight' || tool === 'shape' ? tool : 'pen'
+  const { inks, widths, shape, setInk, setWidth, setShape } = useTools()
+  const key: WidthKey = tool === 'pen' || tool === 'pencil' || tool === 'fountain' || tool === 'highlight' || tool === 'shape' || tool === 'eraser' ? tool : 'pen'
   const pen: Pen = useMemo(
     () => ({
       tool,
       shape,
-      brush: { kind: tool === 'highlight' ? 'highlight' : tool === 'pencil' ? 'pencil' : 'pen', color: tool === 'highlight' ? hlColor : inkColor, width: widths[key] },
+      brush: { kind: tool === 'highlight' ? 'highlight' : tool === 'pencil' ? 'pencil' : 'pen', color: inks[key], width: widths[key] },
     }),
-    [tool, shape, hlColor, inkColor, widths, key],
+    [tool, shape, inks, widths, key],
   )
   const tray = {
     toolset: TOOLSET,
@@ -44,12 +43,12 @@ export function usePen() {
       setTool(next)
       setOptions(false)
     },
-    color: tool === 'highlight' ? hlColor : inkColor,
-    inks: { pen: inkColor, pencil: inkColor, fountain: inkColor, shape: inkColor, highlight: hlColor },
-    onColor: tool === 'highlight' ? setHlColor : setInkColor,
+    color: inks[key],
+    inks,
+    onColor: (color: string) => setInk(key, color),
     width: widths[key],
     widthRange: RANGES[key],
-    onWidth: (v: number) => setWidths((w) => ({ ...w, [key]: v })),
+    onWidth: (v: number) => setWidth(key, v),
     shape,
     onShape: setShape,
     options,

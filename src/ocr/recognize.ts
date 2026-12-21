@@ -1,6 +1,6 @@
 import TextRecognition, { TextRecognitionScript, type TextRecognitionResult } from '@react-native-ml-kit/text-recognition'
-import { File } from 'expo-file-system'
 import * as ImageManipulator from 'expo-image-manipulator'
+import { dropTemp } from '@/utils/files'
 import { toFileUri } from '@/utils/format'
 import { betterTurn, needsTurnCheck, pickScript, resultScore, unturnResult, type RawBlock, type RawLine, type RawResult, type Turn } from './merge'
 import { blocksToText, devanagariRatio } from './structure'
@@ -51,15 +51,6 @@ async function readLanguage(uri: string, language: OcrLanguage): Promise<RawResu
   const latin = await read(uri, TextRecognitionScript.LATIN)
   const deva = await read(uri, TextRecognitionScript.DEVANAGARI)
   return pickScript(latin, deva)
-}
-
-function dropTemp(uri: string) {
-  try {
-    const f = new File(uri)
-    if (f.exists) f.delete()
-  } catch {
-    return
-  }
 }
 
 async function readTurned(uri: string, language: OcrLanguage, first: RawResult): Promise<RawResult> {

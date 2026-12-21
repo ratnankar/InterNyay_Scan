@@ -9,7 +9,7 @@ import { fonts } from '@/theme'
 import { tap } from '@/utils/haptics'
 import { hexToHsv, hsvToHex, isHexColor, normalizeHex, readableOn } from '@/workspace/logic'
 
-export const PRESET_COLORS = [
+const PRESET_COLORS = [
   '#000000', '#4A4A4A', '#8E8E93', '#C7C7CC', '#FFFFFF', '#7A3E00', '#FF3B30', '#FF6B35',
   '#FF9500', '#FFCC00', '#FFE066', '#A3E635', '#34C759', '#00A86B', '#00C7BE', '#32ADE6',
   '#0A84FF', '#0040DD', '#5E5CE6', '#AF52DE', '#FF2D92', '#FF8FAB', '#1B5E20', '#16386F',

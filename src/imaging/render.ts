@@ -19,7 +19,7 @@ import {
 } from '@shopify/react-native-skia'
 import { File } from 'expo-file-system'
 import * as ImageManipulator from 'expo-image-manipulator'
-import { detectDocument, refineOn, rgbaToGray, rgbaToRgb } from './autoCrop'
+import { detectDocument, judgeQuad, refineOn, rgbaToGray, rgbaToRgb } from './autoCrop'
 import { flatToQuad } from './frames'
 import { loadDocModel } from './mlDetect'
 import { MIN_PAGE_SCORE, detectNative } from './nativeDetect'
@@ -28,6 +28,7 @@ import { isFullQuad, quadSize, rectQuad, scaleQuad, solveHomography, toColumnMaj
 import { curveOps, ERASE_GROW, fillSigmas, shortEdge, type Stroke, type TextBox } from './marks'
 import { clampPhoto, fitCanvas, isDefaultPhoto, pageSizeRatio, type PageSizeId } from './pageSizes'
 import type { PageParams, Rendered } from './types'
+import { dropTemp } from '@/utils/files'
 
 export type { PageParams, Rendered } from './types'
 
@@ -515,19 +516,10 @@ export async function renderToFile(
 
 // Page edges are looked for on a picture this many pixels wide. Small is much quicker and finds the same page.
 const DETECT_EDGE = 300
-// A native result at least this sure is taken as it is; anything less is checked against the JavaScript detector.
+// A native result at least this sure is not checked against the JavaScript detector (unless the model also answered).
 const NATIVE_SURE = 0.7
 
 const nextTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
-
-function dropTemp(uri: string) {
-  try {
-    const f = new File(uri)
-    if (f.exists) f.delete()
-  } catch {
-    // Already gone.
-  }
-}
 
 // The picture drawn at `edge` pixels wide, as grey values (and the colour it came from).
 function readSmall(image: SkImage, edge: number, blur: number): { rgba: ArrayLike<number>; gray: Uint8Array; sw: number; sh: number } | null {
@@ -570,33 +562,57 @@ function snapToPhoto(image: SkImage, quad: Quad): Quad {
   }
 }
 
+// A model answer that the picture's own edges back up at least this well is taken without asking the other searches.
+const MODEL_SURE = 0.6
+// When the searches disagree the model's answer wins unless another is clearly better supported by the picture's edges.
+const MODEL_BONUS = 1.12
+
+// Every search is judged again in one way (`judgeQuad`: do the picture's edges sit on all four sides?), so a model that
+// is wrong on an unusual photo cannot win just because it is the model, and a classic search cannot win on its own
+// optimistic score.
 async function quadFromImage(image: SkImage, edge: number): Promise<Quad | null> {
   const first = readSmall(image, edge, 1)
   if (!first) return null
   const { rgba, gray, sw, sh } = first
   let found: { quad: Quad; score: number } | null = null
-  // The page-finding model, when one is set up, is asked first and trusted when it finds a page.
+  let modelScore = 0
+
   const model = await loadDocModel()
   if (model) {
     try {
       const look = await model.look(gray, sw, sh, rgbaToRgb(rgba, sw, sh))
       if (look.quad) {
-        const q = scaleQuad(flatToQuad(look.quad), sw, sh)
-        found = { quad: q, score: look.score }
+        // Snapped to the picture's real edges first, so a corner that is a pixel or two off is not held against it.
+        const q = refineOn(scaleQuad(flatToQuad(look.quad), sw, sh), gray, sw, sh)
+        const judged = judgeQuad(gray, sw, sh, q)
+        if (judged) {
+          found = { quad: q, score: judged.score }
+          modelScore = judged.score
+        }
       }
     } catch {
       // Fall through to the OpenCV and JavaScript searches.
     }
   }
-  if (!found) {
-    let best = detectNative(gray, sw, sh)
-    if (!best || best.score < NATIVE_SURE) {
-      const fallback = detectDocument(gray, sw, sh, false, rgba)
-      if (fallback && (!best || fallback.score > best.score)) best = fallback
+
+  if (!found || modelScore < MODEL_SURE) {
+    const rivals: { quad: Quad; score: number }[] = []
+    const native = detectNative(gray, sw, sh)
+    if (native && native.score >= MIN_PAGE_SCORE) rivals.push(native)
+    if (!native || native.score < NATIVE_SURE || found) {
+      const js = detectDocument(gray, sw, sh, false, rgba)
+      if (js && js.score >= MIN_PAGE_SCORE) rivals.push(js)
     }
-    if (!best || best.score < MIN_PAGE_SCORE) return null
-    found = best
+    let best = found ? found.score * MODEL_BONUS : 0
+    for (const r of rivals) {
+      const judged = judgeQuad(gray, sw, sh, r.quad)
+      if (judged && judged.score > best) {
+        best = judged.score
+        found = { quad: r.quad, score: judged.score }
+      }
+    }
   }
+  if (!found) return null
   const onPhoto = scaleQuad(found.quad, image.width() / sw, image.height() / sh)
   return snapToPhoto(image, onPhoto)
 }
