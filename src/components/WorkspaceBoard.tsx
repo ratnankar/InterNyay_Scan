@@ -595,7 +595,7 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
         const { left, top, w } = view.current
         if (!c || w <= 0) return null
         const { x, y, s } = cam.current
-        return { x: left + x + s * (c.x + 3), y: top + y + s * (c.y + 23) }
+        return { x: left + x + s * (c.x - 11), y: top + y + s * (c.y + 23) }
       },
     }),
     [addCard, zoomTo, fit, focus, undo, redo],

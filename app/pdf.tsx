@@ -62,7 +62,7 @@ const NO_RECTS: Rect[] = []
 type WordState = PageWords | 'reading' | 'failed' | undefined
 type MarkInfo = { id: string; page: number; rect: Rect }
 const LINK_BAR = '#2D9CDB'
-const RAIL_W = 16
+const RAIL_W = 14
 const TICKS = ['#FFD60A', '#2D9CDB', '#34C759', '#FF453A', '#E040FB'] as const
 
 type RailMark = { id: string; at: number; color: string }
@@ -76,12 +76,14 @@ function ScrollRail({ marks, camY, camS, totalSV, viewHSV, onSeek }: { marks: Ra
     const k = camS.get()
     const rail = heightSV.get()
     if (total <= 0 || rail <= 0) return { opacity: 0 }
-    const height = Math.min(rail, Math.max(34, (viewHSV.get() / k / total) * rail))
-    const top = Math.min(rail - height, Math.max(0, (-camY.get() / k / total) * rail))
+    const height = Math.min(rail, 64)
+    const scrollable = total * k - viewHSV.get()
+    const progress = scrollable > 0 ? Math.min(1, Math.max(0, -camY.get() / scrollable)) : 0
+    const top = progress * (rail - height)
     return { opacity: 1, height, transform: [{ translateY: top }] }
   })
   const seek = (y: number) => {
-    if (h > 0) onSeek(Math.min(1, Math.max(0, y / h)))
+    if (h > 64) onSeek(Math.min(1, Math.max(0, (y - 32) / (h - 64))))
   }
   const drag = usePanGesture({
     runOnJS: true,
@@ -192,7 +194,7 @@ const ViewerPage = memo(function ViewerPage({ item, index, count, near, top, w, 
 })
 
 function connectorPath(a: { x: number; y: number }, b: { x: number; y: number }) {
-  const k = Math.max(40, Math.abs(a.x - b.x) * 0.45)
+  const k = Math.max(36, Math.abs(a.x - b.x) * 0.5)
   const dir = a.x >= b.x ? 1 : -1
   return `M${a.x} ${a.y} C${a.x - dir * k} ${a.y} ${b.x + dir * k} ${b.y} ${b.x} ${b.y}`
 }
@@ -1117,8 +1119,12 @@ export default function PdfViewer() {
       const v = view.current
       if (!a || !slot || v.w <= 0) return
       const c = cam.current
-      const lx = env.current.gutter + (e.rx + e.rw) * env.current.pageWidth
-      const ly = slot.top + 1 + (e.ry + e.rh / 2) * (slot.height - 2)
+      const lx = env.current.gutter + env.current.pageWidth - 3
+      const mark = env.current.marks[e.page - 1]?.find((m) => m.id === entryId)
+      const rects = mark && mark.rects.length > 0 ? mark.rects : null
+      const top = rects ? Math.min(...rects.map((r) => r.y)) : e.ry
+      const bottom = rects ? Math.max(...rects.map((r) => r.y + r.h)) : e.ry + e.rh
+      const ly = slot.top + 1 + ((top + bottom) / 2) * (slot.height - 2)
       const sx = Math.min(v.left + v.w - 6, Math.max(v.left + 6, v.left + c.x + c.s * lx))
       const sy = Math.min(v.top + v.h - 6, Math.max(v.top + 6, v.top + c.y + c.s * ly))
       rowRef.current?.measureInWindow((l, t) => {
@@ -1233,7 +1239,7 @@ export default function PdfViewer() {
   const seekRail = (fraction: number) => {
     stop()
     const { x, s } = cam.current
-    move(x, view.current.h / 2 - fraction * total.current * s, s)
+    move(x, -fraction * Math.max(0, total.current * s - view.current.h), s)
   }
 
   const viewer =
@@ -1396,8 +1402,8 @@ export default function PdfViewer() {
             <Canvas style={StyleSheet.absoluteFill}>
               <Path path={connectorPath(connector.a, connector.b)} color="#2D9CDB" style="stroke" strokeWidth={5} strokeCap="round" opacity={0.18} />
               <Path path={connectorPath(connector.a, connector.b)} color="#2D9CDB" style="stroke" strokeWidth={1.8} strokeCap="round" opacity={0.95} />
-              <Circle cx={connector.a.x} cy={connector.a.y} r={8} color="#FFFFFF" />
-              <Circle cx={connector.a.x} cy={connector.a.y} r={5.5} color="#2D9CDB" />
+              <Circle cx={connector.a.x} cy={connector.a.y} r={4.5} color="#FFFFFF" />
+              <Circle cx={connector.a.x} cy={connector.a.y} r={3} color="#2D9CDB" />
               <Circle cx={connector.b.x} cy={connector.b.y} r={4.5} color="#FFFFFF" />
               <Circle cx={connector.b.x} cy={connector.b.y} r={3} color="#2D9CDB" />
             </Canvas>
@@ -1461,9 +1467,9 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   selMark: { position: 'absolute', backgroundColor: 'rgba(120,128,142,0.5)', borderRadius: 2, mixBlendMode: 'multiply' },
   flash: { position: 'absolute', backgroundColor: 'rgba(255,150,20,0.5)', borderRadius: 4, shadowColor: '#FF9614', shadowOpacity: 0.9, shadowRadius: 6, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
   rail: { width: RAIL_W, backgroundColor: '#E1E8F3' },
-  dash: { position: 'absolute', left: 4, width: 8, height: 3, borderRadius: 2 },
-  thumb: { position: 'absolute', left: 3, top: 0, width: 10, borderRadius: 5, backgroundColor: '#3E5877', alignItems: 'center', justifyContent: 'center', gap: 2 },
-  grip: { width: 6, height: 1.5, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.55)' },
+  dash: { position: 'absolute', left: 3, width: 8, height: 3, borderRadius: 2 },
+  thumb: { position: 'absolute', left: 3.5, top: 0, width: 7, borderRadius: 4, backgroundColor: '#3E5877', alignItems: 'center', justifyContent: 'center', gap: 2 },
+  grip: { width: 4, height: 1.5, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.55)' },
   paneBody: { flex: 1, flexDirection: 'row' },
   selectRect: { position: 'absolute', borderWidth: 2, borderColor: colors.bar, backgroundColor: 'rgba(22,56,111,0.18)', opacity: 0 },
   banner: { position: 'absolute', left: space.lg, right: space.lg, top: 46, minHeight: 40, borderRadius: 20, backgroundColor: colors.bar, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.lg, paddingVertical: space.sm },

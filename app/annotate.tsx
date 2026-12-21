@@ -94,7 +94,7 @@ function DarkSlider({ label, value, min, max, onDone }: { label: string; value: 
   )
 }
 
-function DarkButton({ label, icon, onPress, danger }: { label: string; icon: 'plus' | 'trash-2'; onPress: () => void; danger?: boolean }) {
+function DarkButton({ label, icon, onPress, danger }: { label: string; icon: 'plus' | 'trash-2' | 'edit-2'; onPress: () => void; danger?: boolean }) {
   const styles = useStyles(makeStyles)
   return (
     <PressScale onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={styles.darkBtn}>
@@ -125,7 +125,7 @@ function Swatches({ palette, value, onChange }: { palette: string[]; value: stri
   )
 }
 
-function TextFrame({ rect, selected, onSelect, onMove, onScale }: { rect: Rect; selected: boolean; onSelect: () => void; onMove: (dx: number, dy: number) => void; onScale: (factor: number) => void }) {
+function TextFrame({ rect, selected, onSelect, onEdit, onMove, onScale }: { rect: Rect; selected: boolean; onSelect: () => void; onEdit: () => void; onMove: (dx: number, dy: number) => void; onScale: (factor: number) => void }) {
   const styles = useStyles(makeStyles)
   const dragX = useSharedValue(0)
   const dragY = useSharedValue(0)
@@ -150,6 +150,7 @@ function TextFrame({ rect, selected, onSelect, onMove, onScale }: { rect: Rect; 
       dragX.set(0)
       dragY.set(0)
       if (moved) scheduleOnRN(onMove, e.translationX, e.translationY)
+      else if (selected) scheduleOnRN(onEdit)
     },
   })
 
@@ -231,7 +232,7 @@ export default function Annotate() {
   const [eraseWidth, setEraseWidth] = useState(0.045)
 
   const [selected, setSelected] = useState<string | null>(null)
-  const [editing, setEditing] = useState<{ value: string } | null>(null)
+  const [editing, setEditing] = useState<{ value: string; id?: string } | null>(null)
 
   const content = page ? orientedSize(page) : { width: 1, height: 1 }
   const rect: Rect = useMemo(() => {
@@ -673,8 +674,11 @@ export default function Annotate() {
   const saveText = () => {
     if (!editing) return
     const value = editing.value.trim()
-    if (value.length > 0) {
-      const fresh: TextBox = { id: newId(), text: value, cx: 0.5, cy: 0.5, size: 0.035, w: 0.6, color: TEXT_COLORS[0], bg: false, rot: 0 }
+    if (value.length > 0 && editing.id) {
+      patchText(editing.id, { text: value })
+    } else if (value.length > 0) {
+      const nudge = (texts.length % 6) * 0.04
+      const fresh: TextBox = { id: newId(), text: value, cx: 0.5, cy: Math.min(0.9, 0.3 + nudge), size: 0.035, w: 0.6, color: TEXT_COLORS[0], bg: false, rot: 0 }
       commit({ strokes, texts: [...texts, fresh] })
       setSelected(fresh.id)
     }
@@ -800,6 +804,7 @@ export default function Annotate() {
                   rect={frameFor(t)}
                   selected={t.id === selected}
                   onSelect={() => setSelected(t.id)}
+                  onEdit={() => setEditing({ value: t.text, id: t.id })}
                   onScale={(f) => patchText(t.id, { size: Math.min(0.2, Math.max(0.012, t.size * f)), w: Math.min(2.5, Math.max(0.05, t.w * f)) })}
                   onMove={(dx, dy) => patchText(t.id, { cx: clamp01(t.cx + dx / rect.w), cy: clamp01(t.cy + dy / rect.h) })}
                 />
@@ -844,6 +849,7 @@ export default function Annotate() {
             <>
               <View style={styles.row}>
                 <DarkButton label="Add text" icon="plus" onPress={() => setEditing({ value: '' })} />
+                {selectedBox ? <DarkButton label="Edit" icon="edit-2" onPress={() => setEditing({ value: selectedBox.text, id: selectedBox.id })} /> : null}
                 {selectedBox ? (
                   <DarkButton
                     label="Delete"
@@ -873,7 +879,7 @@ export default function Annotate() {
         </MarkupTray>
       )}
 
-      <Sheet visible={editing !== null} title="Add text" onClose={() => setEditing(null)}>
+      <Sheet visible={editing !== null} title={editing?.id ? 'Edit text' : 'Add text'} onClose={() => setEditing(null)}>
         <TextInput
           value={editing?.value ?? ''}
           onChangeText={(v) => setEditing((cur) => (cur ? { ...cur, value: v } : cur))}

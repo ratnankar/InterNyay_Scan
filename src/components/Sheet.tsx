@@ -1,6 +1,6 @@
 import { Feather } from '@expo/vector-icons'
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native'
+import { ActivityIndicator, FlatList, Keyboard, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native'
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler'
 import Animated, {
   Easing,
@@ -26,6 +26,24 @@ const ENTER_MS = 300
 const EXIT_MS = 240
 const FADE_MS = 150
 
+function useKeyboardHeight(active: boolean): number {
+  const [height, setHeight] = useState(0)
+  useEffect(() => {
+    if (!active) {
+      setHeight(0)
+      return
+    }
+    const ios = Platform.OS === 'ios'
+    const show = Keyboard.addListener(ios ? 'keyboardWillChangeFrame' : 'keyboardDidShow', (e) => setHeight(e.endCoordinates.height))
+    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setHeight(0))
+    return () => {
+      show.remove()
+      hide.remove()
+    }
+  }, [active])
+  return height
+}
+
 function project(velocity: number, decelerationRate = 0.998) {
   'worklet'
   return ((velocity / 1000) * decelerationRate) / (1 - decelerationRate)
@@ -43,6 +61,7 @@ export function Sheet({ visible, title, onClose, children }: { visible: boolean;
   const reduced = useReducedMotion()
   const { height: screenHeight } = useWindowDimensions()
   const [mounted, setMounted] = useState(false)
+  const keyboard = useKeyboardHeight(mounted)
   const translateY = useSharedValue(screenHeight)
   const fade = useSharedValue(1)
   const sheetHeight = useSharedValue(0)
@@ -148,10 +167,10 @@ export function Sheet({ visible, title, onClose, children }: { visible: boolean;
   return (
     <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
       <GestureHandlerRootView style={styles.root}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.wrap}>
+        <View style={[styles.wrap, { paddingBottom: keyboard }]}>
           <Animated.View pointerEvents="none" style={[styles.scrim, scrimStyle]} />
           <Pressable style={styles.scrimHit} onPress={onClose} accessibilityLabel="Close" accessibilityRole="button" />
-          <Animated.View style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }, sheetStyle]} onLayout={onSheetLayout} accessibilityViewIsModal>
+          <Animated.View style={[styles.sheet, { paddingBottom: (keyboard > 0 ? 0 : insets.bottom) + space.lg }, sheetStyle]} onLayout={onSheetLayout} accessibilityViewIsModal>
             <GestureDetector gesture={pan}>
               <View>
                 <View style={styles.grabZone}>
@@ -169,7 +188,7 @@ export function Sheet({ visible, title, onClose, children }: { visible: boolean;
             </GestureDetector>
             {children}
           </Animated.View>
-        </KeyboardAvoidingView>
+        </View>
       </GestureHandlerRootView>
     </Modal>
   )
