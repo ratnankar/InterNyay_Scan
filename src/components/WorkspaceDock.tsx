@@ -194,13 +194,29 @@ export function WorkspaceDock({ stripOpen, onStrip, selecting, onSelect, pen, on
     closePops()
     onPen(id)
   }
-  const swatches = (highlighter ? MARK_SWATCHES : PEN_SWATCHES).slice(0, wide || screenW >= 390 ? 5 : 4)
   const span = Math.max(0.0001, sizeRange[1] - sizeRange[0])
   const previewH = 2 + ((Math.min(Math.max(size, sizeRange[0]), sizeRange[1]) - sizeRange[0]) / span) * 16
   const popW = Math.min(screenW - 24, 380)
   const rowH = wide ? 73 : 62
   const slot = Math.round(30 * u)
   const dot = Math.round(22 * u)
+  // On a phone the first row (select, pens, colours) has to fit the screen, so the number of colour swatches follows
+  // from the room left after everything else in the row.
+  const swatchCount = (() => {
+    if (wide) return 5
+    const room = screenW - 16 - 2 - 26
+    const fixed =
+      (onSelect ? Math.round(53 * u) : 0) +
+      (onSelect ? 2 : 1) * (Math.round(18 * u) + 1) +
+      TOOLS.length * Math.round(SLOT_W * u) +
+      Math.round(1 * u) +
+      dot +
+      19 +
+      Math.round(17 * u)
+    const each = slot + 5
+    return Math.max(2, Math.min(5, Math.floor((room - fixed - 2 * 5) / each)))
+  })()
+  const swatches = (highlighter ? MARK_SWATCHES : PEN_SWATCHES).slice(0, swatchCount)
   const lift = Math.max(insets.bottom, 8) + 10
   const above = trayH + lift + 8
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -435,7 +451,8 @@ const styles = StyleSheet.create({
   tileWhite: { backgroundColor: '#F2F6FB', borderColor: '#F2F6FB' },
   tileText: { fontFamily: fonts.sansMedium, fontSize: 10.5, lineHeight: 13, textAlign: 'center' },
   tileSmall: { fontFamily: fonts.sansMedium, fontSize: 9, lineHeight: 10.5, textAlign: 'center' },
-  tools: { flexDirection: 'row', alignItems: 'flex-start' },
+  // The pen drawings are taller than the row; whatever runs past it is cut off, as the bar's edge does on a tablet.
+  tools: { flexDirection: 'row', alignItems: 'flex-start', overflow: 'hidden' },
   colors: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   ring: { alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'transparent' },
   ringOn: { borderColor: '#FFFFFF' },
