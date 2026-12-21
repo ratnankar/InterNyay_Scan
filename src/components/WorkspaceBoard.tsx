@@ -1,9 +1,9 @@
 import { Feather } from '@expo/vector-icons'
-import { Canvas, Circle, Path, Points } from '@shopify/react-native-skia'
+import { Canvas, Circle, Group, Path, Points } from '@shopify/react-native-skia'
 import { type Ref, type RefObject, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, type ViewInstance } from 'react-native'
 import { GestureDetector, GestureHandlerRootView, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler'
-import Reanimated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
+import Reanimated, { useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated'
 import { ColorPopup } from '@/components/ColorPopup'
 import { PressScale } from '@/components/PressScale'
 import { LiveInk, StrokeEl } from '@/components/StrokeEl'
@@ -250,6 +250,19 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
   const camY = useSharedValue(0)
   const camS = useSharedValue(initialScale)
   const camStyle = useAnimatedStyle(() => ({ transform: [{ translateX: camX.get() }, { translateY: camY.get() }, { scale: camS.get() }] }))
+  const viewW = useSharedValue(0)
+  const viewH = useSharedValue(0)
+  const world = useDerivedValue(() => [{ translateX: camX.get() }, { translateY: camY.get() }, { scale: camS.get() }])
+  // The grid is drawn only for what is on screen, so the board has no edge in any direction.
+  const dots = useDerivedValue(() => {
+    let step = GRID * camS.get()
+    while (step < 18) step *= 2
+    const out: { x: number; y: number }[] = []
+    for (let x = ((camX.get() % step) + step) % step; x < viewW.get(); x += step)
+      for (let y = ((camY.get() % step) + step) % step; y < viewH.get(); y += step) out.push({ x, y })
+    return out
+  })
+  const dotSize = useDerivedValue(() => 2.4 * camS.get())
   const box = useRef<ViewInstance>(null)
   const view = useRef({ left: 0, top: 0, w: 0, h: 0 })
   const glideFrame = useRef(0)
@@ -448,6 +461,8 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
   const onLayout = () =>
     box.current?.measureInWindow((left, top, w, h) => {
       view.current = { left, top, w, h }
+      viewW.set(w)
+      viewH.set(h)
     })
 
   const extent = useMemo(() => {
@@ -464,13 +479,6 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
       }
     return { w: Math.ceil(w / 200) * 200, h: Math.ceil(h / 200) * 200 }
   }, [cards, inks])
-
-  const dots = useMemo(() => {
-    const step = (extent.w / GRID) * (extent.h / GRID) > 30000 ? GRID * 2 : GRID
-    const out: { x: number; y: number }[] = []
-    for (let x = step; x < extent.w; x += step) for (let y = step; y < extent.h; y += step) out.push({ x, y })
-    return out
-  }, [extent])
 
   const onMoved = useCallback((id: string, from: { x: number; y: number }, to: { x: number; y: number }) => record({ kind: 'patch', id, before: from, after: to }), [record])
   const onResized = useCallback((id: string, from: { w: number; h: number }, to: { w: number; h: number }) => record({ kind: 'patch', id, before: from, after: to }), [record])
@@ -522,8 +530,8 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
       const e = useWorkspaces.getState().add(workspaceId, kind, {
         w: width,
         h: textCardHeight('', kind, false),
-        x: Math.max(0, cx - width / 2),
-        y: Math.max(0, cy - 30),
+        x: cx - width / 2,
+        y: cy - 30,
         color: kind === 'heading' ? HEADING_COLORS[useWorkspaces.getState().entries.filter((c) => c.kind === 'heading' && !c.deleted).length % HEADING_COLORS.length] : null,
       })
       setSelected(e.id)
@@ -694,18 +702,10 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
           }}
         />
       </GestureDetector>
-      {empty ? (
-        <View style={styles.hint} pointerEvents="none">
-          <View style={styles.hintIcon}>
-            <Feather name="layout" size={22} color={sheet.hint} />
-          </View>
-          <Text style={[styles.hintTitle, { color: sheet.hint }]}>Your workspace is empty</Text>
-          <Text style={[styles.hintText, { color: sheet.hint }]}>{'Turn on Select and drag over the document,\nor add an InkBox to start.'}</Text>
-        </View>
-      ) : null}
-      <Reanimated.View style={[styles.sheet, { width: extent.w, height: extent.h }, camStyle]} pointerEvents="box-none">
-        <Canvas style={{ width: extent.w, height: extent.h }} pointerEvents="none">
-          <Points points={dots} mode="points" color={sheet.dot} style="stroke" strokeWidth={2.4} strokeCap="round" />
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Canvas style={StyleSheet.absoluteFill}>
+          <Points points={dots} mode="points" color={sheet.dot} style="stroke" strokeWidth={dotSize} strokeCap="round" />
+          <Group transform={world}>
           {inks.map((i) => (
             <StrokeEl key={i.id} px={i.px} size={i.size} color={i.color} opacity={i.hl ? HIGHLIGHT_OPACITY : 1} blend={i.hl ? 'multiply' : undefined} />
           ))}
@@ -725,7 +725,19 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
             <Circle key={`rb${l.id}`} cx={l.b.x} cy={l.b.y} r={3.5} color={l.color} style="stroke" strokeWidth={1.4} />
           ))}
           {draw && !eraser ? <LiveInk points={liveInk} size={penSize} color={inkColor} opacity={highlight ? HIGHLIGHT_OPACITY : 1} blend={highlight ? 'multiply' : undefined} /> : null}
+          </Group>
         </Canvas>
+      </View>
+      {empty ? (
+        <View style={styles.hint} pointerEvents="none">
+          <View style={styles.hintIcon}>
+            <Feather name="layout" size={22} color={sheet.hint} />
+          </View>
+          <Text style={[styles.hintTitle, { color: sheet.hint }]}>Your workspace is empty</Text>
+          <Text style={[styles.hintText, { color: sheet.hint }]}>{'Turn on Select and drag over the document,\nor add an InkBox to start.'}</Text>
+        </View>
+      ) : null}
+      <Reanimated.View style={[styles.sheet, { width: extent.w, height: extent.h }, camStyle]} pointerEvents="box-none">
         {cards.map((c) => (
           <Card key={c.id} entry={c} selected={selected === c.id} linking={linkFrom === c.id} pulsing={pulse === c.id} scale={scaleRef} onTap={onTap} onEdit={startEdit} onSource={onSource} onMoved={onMoved} onResized={onResized} />
         ))}

@@ -102,14 +102,14 @@ function ScrollRail({ marks, camY, camS, totalSV, viewHSV, onSeek }: { marks: Ra
         accessibilityRole="adjustable"
         accessibilityLabel="Scroll through the document"
       >
-        {marks.map((m) => (
-          <View key={m.id} pointerEvents="none" style={[styles.dash, { top: Math.max(0, Math.min(h - 3, m.at * h - 1.5)), backgroundColor: m.color }]} />
-        ))}
         <Reanimated.View pointerEvents="none" style={[styles.thumb, thumb]}>
           <View style={styles.grip} />
           <View style={styles.grip} />
           <View style={styles.grip} />
         </Reanimated.View>
+        {marks.map((m) => (
+          <View key={m.id} pointerEvents="none" style={[styles.dash, { top: Math.max(0, Math.min(h - 3, m.at * h - 1.5)), backgroundColor: m.color }]} />
+        ))}
       </View>
     </GestureDetector>
   )
@@ -1395,7 +1395,7 @@ export default function PdfViewer() {
           )}
         </View>
 
-        <PressScale onPress={cycleLayout} style={[styles.handle, { marginLeft: (stripOpen ? STRIP_WIDTH / 2 : 0) - 16 }]} accessibilityRole="button" accessibilityLabel={layout === 'split' ? 'Show only the document' : layout === 'pdf' ? 'Show only the workspace' : 'Show both'}>
+        <PressScale onPress={cycleLayout} style={[styles.handle, { bottom: dockReserve + space.sm, marginLeft: (stripOpen ? STRIP_WIDTH / 2 : 0) - 16 }]} accessibilityRole="button" accessibilityLabel={layout === 'split' ? 'Show only the document' : layout === 'pdf' ? 'Show only the workspace' : 'Show both'}>
           <Feather name={layout === 'split' ? 'code' : layout === 'pdf' ? 'chevrons-right' : 'chevrons-left'} size={16} color="#FFFFFF" />
         </PressScale>
         {connector ? (
@@ -1470,7 +1470,7 @@ const makeStyles = ({ colors }: Theme) => StyleSheet.create({
   flash: { position: 'absolute', backgroundColor: 'rgba(255,150,20,0.5)', borderRadius: 4, shadowColor: '#FF9614', shadowOpacity: 0.9, shadowRadius: 6, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
   rail: { width: RAIL_W, backgroundColor: '#E1E8F3' },
   dash: { position: 'absolute', left: 3, width: 8, height: 3, borderRadius: 2 },
-  thumb: { position: 'absolute', left: 3.5, top: 0, width: 7, borderRadius: 4, backgroundColor: '#3E5877', alignItems: 'center', justifyContent: 'center', gap: 2 },
+  thumb: { position: 'absolute', left: 3.5, top: 0, width: 7, borderRadius: 4, backgroundColor: 'rgba(62,88,119,0.35)', alignItems: 'center', justifyContent: 'center', gap: 2 },
   grip: { width: 4, height: 1.5, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.55)' },
   paneBody: { flex: 1, flexDirection: 'row' },
   selectRect: { position: 'absolute', borderWidth: 2, borderColor: colors.bar, backgroundColor: 'rgba(22,56,111,0.18)', opacity: 0 },
