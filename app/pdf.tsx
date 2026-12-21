@@ -226,6 +226,7 @@ export default function PdfViewer() {
   const [layout, setLayout] = useState<'split' | 'pdf' | 'board'>('split')
   const [stripOpen, setStripOpen] = useState(width >= 700)
   const [boardHist, setBoardHist] = useState({ canUndo: false, canRedo: false })
+  const [dockReserve, setDockReserve] = useState(0)
   const [photoMenu, setPhotoMenu] = useState(false)
   const [saving, setSaving] = useState(false)
   const { pen, tray } = usePen()
@@ -1386,7 +1387,7 @@ export default function PdfViewer() {
 
         <View style={[styles.boardPane, !showBoard && styles.hidden]}>
           {wsId ? (
-            <WorkspaceBoard ref={board} workspaceId={wsId} inkTool={tool === 'pen' ? dockPen : null} inkColor={tray.color} inkWidth={boardInkWidth} initialScale={0.8} onSource={goToSource} onHistory={setBoardHist} />
+            <WorkspaceBoard ref={board} workspaceId={wsId} inkTool={tool === 'pen' ? dockPen : null} inkColor={tray.color} inkWidth={boardInkWidth} initialScale={0.8} bottomInset={dockReserve} onSource={goToSource} onHistory={setBoardHist} />
           ) : (
             <View style={styles.center}>
               <ActivityIndicator color={WS_BLUE} />
@@ -1419,6 +1420,7 @@ export default function PdfViewer() {
       <WorkspaceDock
         stripOpen={stripOpen}
         onStrip={() => setStripOpen((v) => !v)}
+        onReserve={setDockReserve}
         selecting={tool === 'select'}
         onSelect={() => pickTool('select')}
         pen={tool === 'pen' ? dockPen : null}

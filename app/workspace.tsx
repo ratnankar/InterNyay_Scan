@@ -20,6 +20,7 @@ export default function WorkspaceScreen() {
   const [opening, setOpening] = useState(false)
   const [pen, setPen] = useState<'pen' | 'highlight' | 'eraser' | null>(null)
   const [hist, setHist] = useState({ canUndo: false, canRedo: false })
+  const [dockReserve, setDockReserve] = useState(0)
   const { tray } = usePen()
 
   const openSource = async (entry: Entry) => {
@@ -77,9 +78,10 @@ export default function WorkspaceScreen() {
     <Screen>
       <Header title={workspace.name || 'Workspace'} leftTitle onBack={() => router.back()} />
       <View style={styles.flex}>
-        <WorkspaceBoard ref={board} workspaceId={workspace.id} inkTool={pen} inkColor={tray.color} inkWidth={boardWidth} onSource={(e) => void openSource(e)} onHistory={setHist} />
+        <WorkspaceBoard ref={board} workspaceId={workspace.id} inkTool={pen} inkColor={tray.color} inkWidth={boardWidth} bottomInset={dockReserve} onSource={(e) => void openSource(e)} onHistory={setHist} />
       </View>
       <WorkspaceDock
+        onReserve={setDockReserve}
         pen={pen}
         onPen={pickPen}
         color={tray.color}

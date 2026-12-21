@@ -45,6 +45,7 @@ type Props = {
   inkColor?: string
   inkWidth?: number
   initialScale?: number
+  bottomInset?: number
   onSource: (entry: Entry) => void
   onHistory?: (state: { canUndo: boolean; canRedo: boolean }) => void
   ref?: Ref<BoardHandle>
@@ -180,7 +181,7 @@ const Card = memo(function Card({ entry, selected, linking, pulsing, scale, onTa
   )
 })
 
-export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B30', inkWidth, initialScale = 1, onSource, onHistory, ref }: Props) {
+export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B30', inkWidth, initialScale = 1, bottomInset = 0, onSource, onHistory, ref }: Props) {
   const draw = inkTool !== null
   const eraser = inkTool === 'eraser'
   const highlight = inkTool === 'highlight'
@@ -745,7 +746,7 @@ export function WorkspaceBoard({ workspaceId, inkTool = null, inkColor = '#FF3B3
       ) : null}
 
       {current && !draw ? (
-        <View style={styles.selectBar}>
+        <View style={[styles.selectBar, { bottom: space.sm + bottomInset }]}>
           {linkFrom ? (
             <>
               <Feather name="link" size={15} color={colors.ink} />
