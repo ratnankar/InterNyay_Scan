@@ -1,8 +1,9 @@
 import { Feather } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { useState } from 'react'
-import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { pickOcrFile } from '@/ocr/fileSource'
+import { Alert, Platform, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { markupShots, pickOcrFile } from '@/ocr/fileSource'
+import { buildLocalPdf } from '@/pdf/localPdf'
 import { userMessage } from '@/utils/errors'
 import { useRecentScans } from '@/api/queries'
 import { useNameLookups } from '@/api/lookups'
@@ -24,14 +25,19 @@ const STEPS = [
   { title: 'File it', body: 'Choose the client or case and upload. It becomes searchable.' },
 ]
 
-// Pick a PDF or photo from the phone. A PDF opens in its Workspace; a photo has one page.
+// Pick a PDF or photo from the phone and open it in the Workspace. A photo becomes a one-page PDF first, so it
+// opens in the same Workspace (pages, canvas, tools) as any PDF; the photo itself is never changed.
 async function markupFromPhone() {
   try {
     const file = await pickOcrFile()
     if (!file) return
     const name = file.name.replace(/\.[^.]+$/, '')
-    if (file.pdf) router.push({ pathname: '/pdf', params: { uri: file.uri, name, edit: '1' } })
-    else router.push({ pathname: '/markup', params: { uri: file.uri, name, photo: '1' } })
+    let uri = file.uri
+    if (!file.pdf && Platform.OS !== 'web') {
+      const [shot] = await markupShots(file.uri, false)
+      uri = (await buildLocalPdf([shot], name)).uri
+    }
+    router.push({ pathname: '/pdf', params: { uri, name, edit: '1' } })
   } catch (e) {
     Alert.alert('Could not open the file', userMessage(e, 'Please try again.'))
   }
