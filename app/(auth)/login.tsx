@@ -2,11 +2,10 @@ import { userMessage } from '@/utils/errors'
 import { AntDesign, Feather } from '@expo/vector-icons'
 import { StatusBar } from 'expo-status-bar'
 import { useRef, useState } from 'react'
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Image, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { AccountType } from '@/api/endpoints'
 import { getGoogleIdToken, googleAvailable } from '@/auth/google'
 import { PressScale } from '@/components/PressScale'
-import { Seal } from '@/components/Seal'
 import { Banner, Button, Field, Screen, Segmented } from '@/components/ui'
 import { useSession } from '@/store/session'
 import { warn } from '@/utils/haptics'
@@ -68,7 +67,7 @@ export default function Login() {
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.brand}>
             <View style={styles.mark}>
-              <Seal size={56} tone="light" label="InterNyay Scan" />
+              <Image source={require('../../assets/splash-icon.png')} style={{ width: 64, height: 64 }} resizeMode="contain" accessibilityLabel="InterNyay Scan logo" />
             </View>
             <Text style={[type.display, styles.brandName]} accessibilityRole="header">
               InterNyay Scan

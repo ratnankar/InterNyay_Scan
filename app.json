@@ -22,6 +22,8 @@
       "package": "com.internyay.scan",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundImage": "./assets/adaptive-background.png",
+        "monochromeImage": "./assets/adaptive-monochrome.png",
         "backgroundColor": "#0A1628"
       },
       "allowBackup": false,
